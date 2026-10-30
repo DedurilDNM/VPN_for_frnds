@@ -24,7 +24,7 @@ class Settings:
     xray_enabled: bool = True
     cookie_secure: bool = True
     sync_interval: int = 60
-    title: str = "Friends VPN"
+    title: str = "VOOZDUH VPN"
 
     @classmethod
     def from_env(cls) -> "Settings":

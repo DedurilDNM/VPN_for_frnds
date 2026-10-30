@@ -45,5 +45,21 @@ def deep_links(u: User, s: Settings) -> dict[str, str]:
     }
 
 
+def app_link(u: User, s: Settings) -> str:
+    return f"voozduh://import?{urlencode({'server': s.panel_url, 'token': u.sub_token})}"
+
+
+def profile(u: User, s: Settings, keys: RealityKeys) -> dict:
+    """Профиль для Android-приложения. Параметры сервера — только активному пользователю."""
+    p = {"username": u.username, "expires_at": u.expires_at, "active": u.is_active(), "server": None}
+    if p["active"]:
+        p["server"] = {
+            "host": s.server_addr, "port": s.vless_port, "uuid": u.uuid, "flow": FLOW,
+            "sni": s.reality_sni, "public_key": keys.public_key, "short_id": keys.short_id,
+            "fingerprint": "chrome",
+        }
+    return p
+
+
 def fmt_expiry(ts: int | None) -> str:
     return "бессрочно" if ts is None else time.strftime("%d.%m.%Y", time.localtime(ts))

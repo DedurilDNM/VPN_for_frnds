@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import segno
-from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -25,6 +26,12 @@ log = logging.getLogger("panel")
 HERE = Path(__file__).parent
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 MIN_PASSWORD = 6
+MAX_APK = 150 * 1024 * 1024
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
 
 
 def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
@@ -35,6 +42,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     if runner is None:
         runner = XrayRunner(s.xray_bin, s.data_dir / "xray.json") if s.xray_enabled else NullRunner()
     limiter = RateLimiter(limit=5, window=60)
+    apk_path = s.data_dir / "app" / "voozduh.apk"
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry)
 
@@ -109,6 +117,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             return tpl.TemplateResponse(request, "login.html", {"error": pop_flash(request)})
         return tpl.TemplateResponse(request, "cabinet.html", {
             "u": u, "sub_url": links.sub_url(u, s), "deep": links.deep_links(u, s),
+            "has_apk": apk_path.exists(), "app_link": links.app_link(u, s),
         })
 
     @app.post("/login")
@@ -143,6 +152,38 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         if not u or not u.is_active():
             raise HTTPException(404)
         return PlainTextResponse(links.sub_body(u, s, keys), headers=links.sub_headers(u, s))
+
+    @app.get("/app.apk")
+    def download_apk(request: Request):
+        if not current_user(request):
+            raise HTTPException(401)
+        if not apk_path.exists():
+            raise HTTPException(404)
+        return FileResponse(apk_path, media_type="application/vnd.android.package-archive",
+                            filename="VOOZDUH-VPN.apk")
+
+    # ---------- API для Android-приложения ----------
+    def api_error(code: int, msg: str) -> JSONResponse:
+        return JSONResponse({"error": msg}, status_code=code)
+
+    @app.post("/api/login")
+    def api_login(request: Request, body: LoginIn):
+        username = body.username.strip()
+        if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
+            return api_error(429, "Слишком много попыток, подождите минуту")
+        u = db.authenticate(username, body.password)
+        if not u:
+            return api_error(401, "Неверный логин или пароль")
+        return {"token": u.sub_token, "profile": links.profile(u, s, keys)}
+
+    @app.get("/api/profile")
+    def api_profile(request: Request):
+        auth = request.headers.get("authorization", "")
+        token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
+        u = db.by_token(token) if token else None
+        if not u:
+            return api_error(401, "Сессия недействительна, войдите заново")
+        return links.profile(u, s, keys)
 
     # ---------- админка ----------
     A = s.admin_path
@@ -183,7 +224,32 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
             "panel_url": s.panel_url,
+            "apk": apk_path.stat() if apk_path.exists() else None,
         })
+
+    @app.post(A + "/app")
+    def admin_upload_apk(request: Request, file: UploadFile = File(...)):
+        require_admin(request)
+        head = file.file.read(4)
+        if head != b"PK\x03\x04":
+            flash(request, "Это не APK")
+            return redirect(A + "/")
+        apk_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = apk_path.with_suffix(".tmp")
+        size = 4
+        with tmp.open("wb") as f:
+            f.write(head)
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_APK:
+                    f.close()
+                    tmp.unlink()
+                    flash(request, "APK слишком большой")
+                    return redirect(A + "/")
+                f.write(chunk)
+        tmp.replace(apk_path)
+        flash(request, f"APK загружен ({size // 1024 // 1024} МБ)")
+        return redirect(A + "/")
 
     def parse_days(days: str) -> int | None:
         days = days.strip()

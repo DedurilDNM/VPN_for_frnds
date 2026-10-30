@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VOOZDUH VPN</string>
+    <string name="status_connecting">Подключение…</string>
+    <string name="status_connected">Защищено</string>
+    <string name="disconnect">Отключить</string>
+    <string name="err_no_access">Нет доступа — войди заново или напиши администратору</string>
+    <string name="err_vpn_permission">Нужно разрешить VPN-подключение</string>
+</resources>

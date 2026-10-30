@@ -150,3 +150,65 @@ def test_html_escaping(admin):
     create(admin, username="safe1", password="pass123", note="<script>x</script>")
     page = admin.get("/adm/").text
     assert "<script>x</script>" not in page and "&lt;script&gt;" in page
+
+
+def test_api_login_and_profile(admin, client, app):
+    create(admin, username="andr1", password="pass123", days="5")
+    u = app.state.db.by_username("andr1")
+    assert client.post("/api/login", json={"username": "andr1", "password": "bad"}).status_code == 401
+    r = client.post("/api/login", json={"username": " andr1 ", "password": "pass123"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["token"] == u.sub_token
+    p = body["profile"]
+    assert p["active"] and p["expires_at"] == u.expires_at
+    keys = app.state.keys
+    assert p["server"] == {"host": "1.2.3.4", "port": 443, "uuid": u.uuid, "flow": "xtls-rprx-vision",
+                           "sni": "www.microsoft.com", "public_key": keys.public_key,
+                           "short_id": keys.short_id, "fingerprint": "chrome"}
+    h = {"authorization": f"Bearer {u.sub_token}"}
+    assert client.get("/api/profile", headers=h).json() == p
+
+    admin.post(f"/adm/users/{u.id}/toggle")
+    p2 = client.get("/api/profile", headers=h).json()
+    assert p2["active"] is False and p2["server"] is None
+
+    admin.post(f"/adm/users/{u.id}/rotate")
+    assert client.get("/api/profile", headers=h).status_code == 401
+    assert client.get("/api/profile").status_code == 401
+    assert client.get("/api/profile", headers={"authorization": "Bearer "}).status_code == 401
+
+
+def test_api_login_rate_limit(client):
+    for _ in range(5):
+        client.post("/api/login", json={"username": "x1", "password": "y"})
+    assert client.post("/api/login", json={"username": "x1", "password": "y"}).status_code == 429
+
+
+def test_apk_upload_and_download(admin, client, app, settings):
+    create(admin, username="apkuser", password="pass123")
+    assert admin.get("/app.apk").status_code == 401  # админ-сессия ≠ пользователь
+    admin.post("/adm/app", files={"file": ("x.apk", b"not a zip", "application/octet-stream")})
+    assert "Это не APK" in admin.get("/adm/").text
+    apk = b"PK\x03\x04" + b"\0" * 2048
+    assert admin.post("/adm/app", files={"file": ("x.apk", apk, "application/octet-stream")}).status_code == 303
+    assert "APK загружен" in admin.get("/adm/").text
+    assert (settings.data_dir / "app" / "voozduh.apk").read_bytes() == apk
+
+    client.post("/login", data={"username": "apkuser", "password": "pass123"})
+    page = client.get("/").text
+    assert "Скачать VOOZDUH VPN" in page and "voozduh://import?server=https%3A%2F%2Fvpn.test&amp;token=" in page
+    r = client.get("/app.apk")
+    assert r.status_code == 200 and r.content == apk
+    assert r.headers["content-type"] == "application/vnd.android.package-archive"
+
+
+def test_apk_upload_requires_admin(client):
+    r = client.post("/adm/app", files={"file": ("x.apk", b"PK\x03\x04", "application/octet-stream")})
+    assert r.status_code == 303 and r.headers["location"] == "/adm/login"
+
+
+def test_cabinet_without_apk_hides_android_block(admin, client):
+    create(admin, username="noapk1", password="pass123")
+    client.post("/login", data={"username": "noapk1", "password": "pass123"})
+    assert "Скачать VOOZDUH" not in client.get("/").text

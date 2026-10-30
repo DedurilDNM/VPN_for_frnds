@@ -8,7 +8,18 @@
   · до: {{ fmt_expiry(u.expires_at) }}</p>
 </div>
 {% if u.is_active() %}
+{% if has_apk %}
 <div class="card">
+  <h2>Android</h2>
+  <div class="btns">
+    <a class="btn primary" href="/app.apk">Скачать VOOZDUH VPN</a>
+    <a class="btn" href="{{ app_link }}">Уже установлено — войти одной кнопкой</a>
+  </div>
+  <p class="muted">При установке разреши «Установку из этого источника». Войти можно и вручную — тем же логином и паролем.</p>
+</div>
+{% endif %}
+<div class="card">
+  {% if has_apk %}<p class="muted">iPhone или другое приложение:</p>{% endif %}
   <h2>1. Установи приложение</h2>
   <p><b>Hiddify</b> — бесплатно, Android и iPhone:
     <a href="https://play.google.com/store/apps/details?id=app.hiddify.com" target="_blank" rel="noopener">Google Play</a> ·

@@ -1,0 +1,91 @@
+package com.voozduh.vpn
+
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+
+class ApiException(val code: Int, message: String) : IOException(message)
+
+data class LoginResult(val token: String, val profile: Profile)
+
+/** Клиент API панели. code = 0 — сетевая ошибка. */
+class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
+    val baseUrl: String = normalizeUrl(baseUrl)
+
+    fun login(username: String, password: String): LoginResult {
+        val body = JSONObject().put("username", username).put("password", password).toString()
+        val o = request("POST", "/api/login", body = body)
+        return LoginResult(o.getString("token"), Profile.fromJson(o.getJSONObject("profile")))
+    }
+
+    fun profile(token: String): Profile =
+        Profile.fromJson(request("GET", "/api/profile", token = token))
+
+    private fun request(method: String, path: String, body: String? = null, token: String? = null): JSONObject {
+        val conn = try {
+            URL(baseUrl + path).openConnection() as HttpURLConnection
+        } catch (e: Exception) {
+            throw ApiException(0, "Неверный адрес сервера")
+        }
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Accept", "application/json")
+            token?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val msg = runCatching { JSONObject(text).getString("error") }.getOrNull()
+                    ?: "Ошибка сервера ($code)"
+                throw ApiException(code, msg)
+            }
+            return try {
+                JSONObject(text)
+            } catch (e: Exception) {
+                throw ApiException(code, "Неожиданный ответ сервера")
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException(0, "Нет связи с сервером")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    companion object {
+        fun normalizeUrl(input: String): String {
+            var u = input.trim().trimEnd('/')
+            if (u.isEmpty()) return u
+            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
+            return u
+        }
+    }
+}
+
+/** voozduh://import?server=https://...&token=... */
+data class ImportLink(val server: String, val token: String) {
+    companion object {
+        fun parse(link: String?): ImportLink? {
+            if (link == null) return null
+            val uri = runCatching { URI(link) }.getOrNull() ?: return null
+            if (uri.scheme != "voozduh" || uri.host != "import") return null
+            val params = (uri.rawQuery ?: return null).split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+            }.toMap()
+            val server = params["server"]?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
+            val token = params["token"]?.takeIf { it.isNotBlank() } ?: return null
+            return ImportLink(server, token)
+        }
+    }
+}

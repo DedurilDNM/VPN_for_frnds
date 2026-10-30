@@ -13,6 +13,11 @@
   <input name="note" placeholder="заметка">
   <button>Создать</button>
 </form>
+<form method="post" action="{{ admin }}/app" enctype="multipart/form-data" class="card row">
+  <span>Android-приложение: {% if apk %}<span class="ok">загружено</span> ({{ (apk.st_size / 1048576) | round(1) }} МБ){% else %}<span class="muted">не загружено</span>{% endif %}</span>
+  <input type="file" name="file" accept=".apk" required>
+  <button>Загрузить APK</button>
+</form>
 <p class="muted">Друзьям давай ссылку <b>{{ panel_url }}/</b> + логин/пароль.</p>
 <div class="table">
 <table>

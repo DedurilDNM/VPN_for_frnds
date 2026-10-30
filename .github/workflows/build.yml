@@ -1,0 +1,138 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+env:
+  SING_BOX_VERSION: v1.11.15
+  GOMOBILE_VERSION: v0.1.4
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  panel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "~1.24", cache: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+
+      # ---------- ядро sing-box ----------
+      - name: Checkout sing-box
+        run: git clone --depth 1 -b "$SING_BOX_VERSION" https://github.com/SagerNet/sing-box /tmp/sing-box
+      - name: Cache libbox
+        id: libbox
+        uses: actions/cache@v4
+        with:
+          path: android/app/libs/libbox.aar
+          key: libbox-${{ env.SING_BOX_VERSION }}-${{ env.GOMOBILE_VERSION }}-${{ env.NDK_VERSION }}-gvisor-utls
+      - name: Build libbox.aar
+        if: steps.libbox.outputs.cache-hit != 'true'
+        working-directory: /tmp/sing-box
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          go install github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION
+          go install github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION
+          gomobile bind -v -target android/arm64,android/arm -androidapi 21 \
+            -javapkg=io.nekohasekai -libname=box -trimpath -buildvcs=false \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION#v} -s -w -buildid=" \
+            -tags with_gvisor,with_utls ./experimental/libbox
+          mkdir -p "$GITHUB_WORKSPACE/android/app/libs"
+          cp libbox.aar "$GITHUB_WORKSPACE/android/app/libs/"
+      - name: Build sing-box CLI (for e2e)
+        working-directory: /tmp/sing-box
+        run: go build -trimpath -tags with_gvisor,with_utls -o /tmp/sing-box-cli ./cmd/sing-box
+
+      # ---------- живая панель + xray ----------
+      - name: Start panel with real xray
+        run: |
+          curl -fsSL -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          mkdir -p /tmp/xray && unzip -q /tmp/xray.zip -d /tmp/xray && /tmp/xray/xray version
+          pip install -r requirements.txt
+          mkdir -p /tmp/panel
+          ADMIN_PASSWORD=ci-admin-pass ADMIN_PATH=admin COOKIE_SECURE=false SERVER_ADDR=127.0.0.1 \
+          VLESS_PORT=4443 XRAY_BIN=/tmp/xray/xray DATA_DIR=/tmp/panel PANEL_URL=http://127.0.0.1:8000 \
+            nohup uvicorn app.main:run --factory --port 8000 > /tmp/panel.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:8000/healthz && break; sleep 1; done
+          curl -fs localhost:8000/healthz | grep '"xray":true'
+          curl -fs -c /tmp/cj -o /dev/null -d "username=admin&password=ci-admin-pass" localhost:8000/admin/login
+          curl -fs -b /tmp/cj -o /dev/null -d "username=ci-user&password=ci-pass-123&days=1" localhost:8000/admin/users
+          curl -fs -H 'content-type: application/json' -d '{"username":"ci-user","password":"ci-pass-123"}' \
+            localhost:8000/api/login | python -c "import json,sys; json.dump(json.load(sys.stdin)['profile'], open('/tmp/profile.json','w'))"
+          cat /tmp/profile.json; echo; cat /tmp/panel/xray.json | head -40
+
+      # ---------- приложение ----------
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.jks
+            echo "KEYSTORE_FILE=/tmp/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 не задан — APK подписан отладочным ключом (только для теста)"
+          fi
+      - name: Unit tests + contract with live panel + APK
+        working-directory: android
+        env:
+          PANEL_TEST_URL: http://127.0.0.1:8000
+          PANEL_TEST_USER: ci-user
+          PANEL_TEST_PASS: ci-pass-123
+          E2E_PROFILE: /tmp/profile.json
+          E2E_CONFIG_OUT: /tmp/app-config.json
+        run: >
+          gradle --no-daemon testReleaseUnitTest assembleRelease
+          -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
+          -PpanelUrl=${{ vars.PANEL_URL }}
+
+      # ---------- e2e: конфиг приложения -> настоящий xray ----------
+      - name: E2E tunnel through xray
+        run: |
+          /tmp/sing-box-cli check -c /tmp/app-config.json
+          python ci/e2e_config.py /tmp/app-config.json /tmp/socks.json
+          /tmp/sing-box-cli run -c /tmp/socks.json > /tmp/sb.log 2>&1 &
+          sleep 3
+          curl -fsS --max-time 20 -x socks5h://127.0.0.1:2080 https://www.cloudflare.com/cdn-cgi/trace | tee /tmp/trace
+          grep -q '^ip=' /tmp/trace
+          kill %1; sleep 1
+          python ci/e2e_config.py /tmp/app-config.json /tmp/bad.json --break-uuid
+          /tmp/sing-box-cli run -c /tmp/bad.json > /tmp/sb-bad.log 2>&1 &
+          sleep 3
+          if curl -fsS --max-time 10 -x socks5h://127.0.0.1:2080 https://www.cloudflare.com/cdn-cgi/trace; then
+            echo "чужой UUID не должен проходить"; exit 1
+          fi
+          echo "E2E OK"
+      - name: Logs
+        if: always()
+        run: tail -50 /tmp/panel.log /tmp/sb.log /tmp/sb-bad.log 2>/dev/null || true
+
+      - name: Inspect APK
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk)
+          ls -la "$APK"
+          unzip -l "$APK" | grep -E "libbox|libgojni|classes.dex" || true
+          cp "$APK" VOOZDUH-VPN.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOOZDUH-VPN-apk
+          path: VOOZDUH-VPN.apk

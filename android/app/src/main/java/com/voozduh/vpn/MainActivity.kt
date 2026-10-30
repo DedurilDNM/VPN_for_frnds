@@ -1,0 +1,89 @@
+package com.voozduh.vpn
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.voozduh.vpn.ui.HomeScreen
+import com.voozduh.vpn.ui.LoginScreen
+import com.voozduh.vpn.ui.VoozduhTheme
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) BoxVpnService.start(this)
+        else VpnState.set(VpnStatus.Failed(getString(R.string.err_vpn_permission)))
+    }
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        connect()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        setContent {
+            VoozduhTheme {
+                val status by VpnState.status.collectAsStateWithLifecycle()
+                val profile = vm.profile
+                if (profile == null) {
+                    LoginScreen(
+                        server = vm.server,
+                        onServerChange = { vm.server = it },
+                        busy = vm.busy,
+                        error = vm.error,
+                        onLogin = vm::login,
+                    )
+                } else {
+                    HomeScreen(profile, status, onToggle = ::toggle, onLogout = vm::logout)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.refresh()
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        ImportLink.parse(intent?.dataString)?.let { vm.import(it) }
+    }
+
+    private fun toggle() {
+        if (VpnState.isActive) {
+            BoxVpnService.stop(this)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("asked_notif", false)
+        ) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_notif", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        connect()
+    }
+
+    private fun connect() {
+        val request = VpnService.prepare(this)
+        if (request != null) vpnPermission.launch(request) else BoxVpnService.start(this)
+    }
+}
