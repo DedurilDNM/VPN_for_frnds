@@ -46,6 +46,17 @@ class ConfigBuilderTest {
     }
 
     @Test
+    fun tlsHelloIsFragmented() {
+        val c = JSONObject(ConfigBuilder.build(server))
+        val proxy = c.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("fragment", proxy.getJSONObject("streamSettings").getJSONObject("sockopt").getString("dialerProxy"))
+        val frag = (0 until c.getJSONArray("outbounds").length()).map { c.getJSONArray("outbounds").getJSONObject(it) }
+            .single { it.getString("tag") == "fragment" }
+        assertEquals("freedom", frag.getString("protocol"))
+        assertEquals("tlshello", frag.getJSONObject("settings").getJSONObject("fragment").getString("packets"))
+    }
+
+    @Test
     fun tunInboundAndRouting() {
         val c = JSONObject(ConfigBuilder.build(server))
         val tun = c.getJSONArray("inbounds").getJSONObject(0)

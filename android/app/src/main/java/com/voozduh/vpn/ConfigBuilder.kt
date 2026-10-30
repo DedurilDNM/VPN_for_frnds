@@ -9,6 +9,7 @@ object ConfigBuilder {
     const val TUN_ADDRESS6 = "fdfe:dcba:9876::1"
     const val DNS = "1.1.1.1"
     const val MTU = 1500
+    const val FRAGMENT_TAG = "fragment"
     val PRIVATE_NETS = listOf(
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
         "169.254.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10", "::1/128",
@@ -33,6 +34,9 @@ object ConfigBuilder {
         if (s.flow.isNotEmpty()) user.put("flow", s.flow)
         val stream = JSONObject()
             .put("network", s.network).put("security", "reality").put("realitySettings", reality)
+            // соединение с сервером идёт через outbound "fragment": первый пакет TLS режется на куски,
+            // DPI не может распознать и выбросить его
+            .put("sockopt", JSONObject().put("dialerProxy", FRAGMENT_TAG))
         if (s.network == "xhttp") stream.put("xhttpSettings", JSONObject().put("path", s.path).put("mode", "auto"))
 
         val proxy = JSONObject()
@@ -54,6 +58,9 @@ object ConfigBuilder {
             .put("inbounds", JSONArray().put(tun))
             .put("outbounds", JSONArray()
                 .put(proxy)
+                .put(JSONObject().put("tag", FRAGMENT_TAG).put("protocol", "freedom")
+                    .put("settings", JSONObject().put("fragment", JSONObject()
+                        .put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
                 .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
                 .put(JSONObject().put("tag", "block").put("protocol", "blackhole")))
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
