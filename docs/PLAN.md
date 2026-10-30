@@ -10,9 +10,11 @@
 | 6 | Подписка `/sub/<token>` (base64 + заголовки subscription-userinfo) | тесты |
 | 7 | Безопасность: rate-limit, Origin-check, сессии | тесты |
 | 8 | Деплой: Dockerfile, docker-compose, Caddy, install.sh, README | `docker compose config` ок, ручной e2e на VPS |
-| 9 (позже) | Учёт трафика через Xray API, лимиты; своё Android-приложение (форк Hiddify) | — |
+| 9 | Android-приложение VOOZDUH VPN (Kotlin/Compose + Xray-core), API панели, раздача APK | CI: unit + контракт + e2e-туннель |
+| 10 (позже) | Учёт трафика через Xray API, лимит устройств | — |
 
 ## Статус
-- Этапы 1–8 сделаны, `pytest`: 27 passed. Smoke-тест на живом uvicorn + скриншоты UI (Playwright) — ок.
-- Не проверено в песочнице (нет доступа к GitHub-релизам и Docker Hub): сборка образа и реальный туннель Xray.
-  Проверить на VPS: `./install.sh` → создать пользователя → подключиться из Hiddify → открыть 2ip.ru.
+- Этапы 1–9 сделаны. pytest: 32 passed. CI (GitHub Actions) зелёный: unit-тесты Android, контракт с живой панелью,
+  e2e: конфиг приложения + ядро приложения (Xray 26.3.27) -> настоящий Xray-сервер 26.10.29: туннель работает,
+  чужой UUID отвергается.
+- Не проверено: UI и VpnService на реальном телефоне (нет устройства/эмулятора в CI), сборка Docker-образа на VPS.
