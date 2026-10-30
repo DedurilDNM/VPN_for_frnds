@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggle() {
+        if (vm.demo) return vm.demoToggle()
         if (VpnState.isActive) {
             XrayVpnService.stop(this)
             return

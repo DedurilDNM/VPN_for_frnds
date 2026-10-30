@@ -27,8 +27,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    /** Демо-режим живёт только в памяти: ничего не сохраняется, сервер не нужен. */
+    var demo by mutableStateOf(false)
+        private set
+
     fun login(username: String, password: String) {
         if (busy) return
+        if (Demo.matches(username, password)) {
+            demo = true
+            error = null
+            profile = Demo.profile
+            return
+        }
         busy = true
         error = null
         viewModelScope.launch {
@@ -86,7 +96,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Имитация подключения в демо-режиме. */
+    fun demoToggle() {
+        when (VpnState.status.value) {
+            is VpnStatus.Connected -> VpnState.set(VpnStatus.Stopped)
+            is VpnStatus.Stopped, is VpnStatus.Failed -> viewModelScope.launch {
+                VpnState.set(VpnStatus.Connecting)
+                kotlinx.coroutines.delay(1500)
+                if (demo) VpnState.set(VpnStatus.Connected(System.currentTimeMillis()))
+            }
+            else -> Unit
+        }
+    }
+
     fun logout() {
+        if (demo) {
+            demo = false
+            VpnState.set(VpnStatus.Stopped)
+            profile = null
+            return
+        }
         XrayVpnService.stop(getApplication())
         store.logout()
         profile = null

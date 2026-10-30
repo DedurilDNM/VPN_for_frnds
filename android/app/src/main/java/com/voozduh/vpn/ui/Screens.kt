@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voozduh.vpn.Demo
 import com.voozduh.vpn.Profile
 import com.voozduh.vpn.VpnStatus
 import kotlinx.coroutines.delay
@@ -211,7 +212,8 @@ fun LoginScreen(
                     }
                     if (error != null) Text(error, color = Palette.Error, fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
-                    GradientButton("Войти", enabled = username.isNotBlank() && password.isNotBlank() && server.isNotBlank(), loading = busy) {
+                    val demo = Demo.matches(username, password)
+                    GradientButton("Войти", enabled = username.isNotBlank() && password.isNotBlank() && (server.isNotBlank() || demo), loading = busy) {
                         onLogin(username, password)
                     }
                 }
@@ -219,6 +221,11 @@ fun LoginScreen(
             if (!editServer) {
                 TextButton(onClick = { editServer = true }) { Text("Изменить сервер", color = Palette.Muted) }
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Нет сервера? Логин demo, пароль demo — посмотреть приложение",
+                color = Palette.Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
+            )
         }
     }
 }
