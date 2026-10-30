@@ -151,6 +151,12 @@ jobs:
         run: |
           command -v dig >/dev/null || sudo apt-get install -y -qq dnsutils
           sudo bash ci/e2e_tun.sh /tmp/xray-client
+      - name: Load test script (tools/loadtest.py) against the CI server
+        run: |
+          python3 tools/loadtest.py --panel http://127.0.0.1:8000 --user ci-user --password ci-pass-123 \
+            --server 127.0.0.1 --xray /tmp/xray-client --steps 1,5 --seconds 8 \
+            --url "https://speed.cloudflare.com/__down?bytes=20000000" | tee /tmp/load.txt
+          grep -q "Потолок канала" /tmp/load.txt
       - name: E2E tunnel (latest server, info only)
         continue-on-error: true
         run: |
