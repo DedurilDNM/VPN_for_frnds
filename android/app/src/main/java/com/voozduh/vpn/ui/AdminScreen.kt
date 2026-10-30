@@ -1,5 +1,7 @@
 package com.voozduh.vpn.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,9 +30,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voozduh.vpn.AdminUser
@@ -55,39 +61,31 @@ fun AdminScreen(
     var selected by remember { mutableStateOf<AdminUser?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
-    AirBackground {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    PosterBackground(bandAt = null) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("← Назад", color = Palette.Muted) }
+                TextButton(onClick = onBack) { Text("← Назад", color = Palette.Ink, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.weight(1f))
-                Text("Пользователи", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onRefresh, enabled = !busy) { Text("Обновить", color = Palette.Sky) }
+                TextButton(onClick = onRefresh, enabled = !busy) { Text("Обновить", color = Palette.Ink) }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Sky, trackColor = Palette.Glass)
-            else Spacer(Modifier.height(4.dp))
-            if (error != null) Text(error, color = Palette.Error, fontSize = 14.sp, modifier = Modifier.padding(8.dp))
-            Spacer(Modifier.height(8.dp))
-            GradientButton("+ Добавить друга", enabled = true, loading = false) { creating = true }
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(users, key = { it.id }) { u ->
-                    GlassCard(Modifier.fillMaxWidth().clickable { selected = u }) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(u.username, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                                Spacer(Modifier.weight(1f))
-                                StatusChip(u)
-                            }
-                            Text(
-                                "до: " + (u.expiresAt?.let { formatDate(it) } ?: "бессрочно") +
-                                    (if (u.note.isNotBlank()) " · ${u.note}" else ""),
-                                color = Palette.Muted, fontSize = 13.sp,
-                            )
-                        }
+            Caption("ЧАСТНАЯ СЕТЬ")
+            Display("ЛЮДИ", 54.sp)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = Palette.Red, trackColor = Palette.Faded)
+            else Spacer(Modifier.height(10.dp))
+            if (error != null) Text(error, color = Palette.Red, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Spacer(Modifier.height(10.dp))
+            PosterButton("+ ДОБАВИТЬ", enabled = true, loading = false) { creating = true }
+            Spacer(Modifier.height(14.dp))
+            if (users.isEmpty() && !busy) Text("Пока никого. Нажми «Добавить».", color = Palette.Muted, fontSize = 15.sp)
+            else PosterCard(Modifier.fillMaxWidth().weight(1f, fill = false), padding = 14.dp) {
+                LazyColumn(contentPadding = PaddingValues(vertical = 2.dp)) {
+                    itemsIndexed(users, key = { _, u -> u.id }) { i, u ->
+                        if (i > 0) HorizontalDivider(color = Palette.Ink)
+                        UserRow(i + 1, u) { selected = u }
                     }
                 }
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -98,7 +96,7 @@ fun AdminScreen(
 
     selected?.let { u ->
         val close = { selected = null }
-        DarkDialog(
+        PosterDialog(
             title = u.username,
             onDismiss = close,
             text = {
@@ -112,80 +110,94 @@ fun AdminScreen(
                     Action("Новые ключи (отключит его устройства)") {
                         close(); confirm = "Выдать ${u.username} новые ключи? Старые устройства отключатся." to { onRotate(u) }
                     }
-                    Action("Удалить", Palette.Error) {
+                    Action("Удалить", Palette.Red) {
                         close(); confirm = "Удалить ${u.username}?" to { onDelete(u) }
                     }
                 }
             },
-            confirm = { TextButton(onClick = close) { Text("Закрыть", color = Palette.Muted) } },
+            confirm = { DialogButton("Закрыть", Palette.Muted, onClick = close) },
         )
     }
 
     confirm?.let { (msg, action) ->
-        DarkDialog(
+        PosterDialog(
             title = "Точно?",
             onDismiss = { confirm = null },
             text = { Text(msg, color = Palette.Muted) },
-            confirm = { TextButton(onClick = { confirm = null; action() }) { Text("Да", color = Palette.Error) } },
-            dismiss = { TextButton(onClick = { confirm = null }) { Text("Отмена", color = Palette.Muted) } },
+            confirm = { DialogButton("Да", Palette.Red) { confirm = null; action() } },
+            dismiss = { DialogButton("Отмена", Palette.Muted) { confirm = null } },
         )
     }
 
     issued?.let { (name, pw) ->
-        DarkDialog(
+        PosterDialog(
             title = "Доступ готов",
             onDismiss = onIssuedDismiss,
             text = {
                 SelectionContainer {
                     Column {
-                        Text("Логин: $name", color = Palette.Text, fontSize = 17.sp)
-                        Text("Пароль: $pw", color = Palette.Text, fontSize = 17.sp)
+                        Text("Логин: $name", color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Пароль: $pw", color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Text("Пароль больше нигде не показывается — отправь его сейчас.", color = Palette.Muted, fontSize = 13.sp)
                     }
                 }
             },
-            confirm = { TextButton(onClick = { onShare(name, pw) }) { Text("Поделиться", color = Palette.Sky) } },
-            dismiss = { TextButton(onClick = onIssuedDismiss) { Text("Готово", color = Palette.Muted) } },
+            confirm = { DialogButton("Поделиться", Palette.Red) { onShare(name, pw) } },
+            dismiss = { DialogButton("Готово", Palette.Muted, onClick = onIssuedDismiss) },
         )
     }
 }
 
 @Composable
-private fun StatusChip(u: AdminUser) {
-    val (text, color) = when {
-        !u.enabled -> "выключен" to Palette.Error
-        !u.active -> "истёк" to Palette.Error
-        else -> "активен" to Palette.Mint
+private fun UserRow(n: Int, u: AdminUser, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Display("%02d".format(n), 22.sp, modifier = Modifier.width(34.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                u.username, color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
+                textDecoration = if (u.enabled) null else TextDecoration.LineThrough,
+            )
+            Text(
+                (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + (if (u.note.isNotBlank()) " · ${u.note}" else ""),
+                color = Palette.Ink, fontSize = 14.sp, maxLines = 1,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Chip(u)
     }
-    Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
-private fun Action(text: String, color: Color = Palette.Text, onClick: () -> Unit) {
+private fun Chip(u: AdminUser) {
+    val shape = RoundedCornerShape(8.dp)
+    val text = when {
+        !u.enabled -> "ВЫКЛ"
+        !u.active -> "ИСТЁК"
+        else -> "ВКЛ"
+    }
+    val on = text == "ВКЛ"
+    Text(
+        text,
+        color = if (on) Palette.Paper else Palette.Red,
+        fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 1.sp,
+        modifier = Modifier
+            .clip(shape)
+            .then(if (on) Modifier.background(Palette.Ink) else Modifier.border(2.dp, Palette.Red, shape))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun Action(text: String, color: Color = Palette.Ink, onClick: () -> Unit) {
     Text(
         text, color = color, fontSize = 16.sp,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
     )
 }
-
-@Composable
-private fun DarkDialog(
-    title: String,
-    onDismiss: () -> Unit,
-    text: @Composable () -> Unit,
-    confirm: @Composable () -> Unit,
-    dismiss: (@Composable () -> Unit)? = null,
-) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = text,
-    confirmButton = confirm,
-    dismissButton = dismiss,
-    containerColor = Palette.BgBottom,
-    titleContentColor = Palette.Text,
-    textContentColor = Palette.Muted,
-)
 
 @Composable
 private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (String, String, Int?, String) -> Unit) {
@@ -196,7 +208,7 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (String, String, I
     val nameOk = Regex("^[A-Za-z0-9_.-]{3,32}$").matches(name.trim())
     val pwOk = pw.isBlank() || pw.trim().length >= 6
     val daysOk = days.isBlank() || days.toIntOrNull()?.let { it in 0..3650 } == true
-    DarkDialog(
+    PosterDialog(
         title = "Новый друг",
         onDismiss = onDismiss,
         text = {
@@ -205,15 +217,15 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (String, String, I
                 Field(pw, { pw = it }, "Пароль (пусто — придумаю сам)")
                 Field(days, { days = it.filter(Char::isDigit) }, "Дней (пусто — бессрочно)", keyboard = KeyboardType.Number)
                 Field(note, { note = it }, "Заметка")
-                if (name.isNotBlank() && !nameOk) Text("Логин: 3–32 символа, латиница/цифры/._-", color = Palette.Error, fontSize = 13.sp)
-                if (!pwOk) Text("Пароль минимум 6 символов", color = Palette.Error, fontSize = 13.sp)
+                if (name.isNotBlank() && !nameOk) Text("Логин: 3–32 символа, латиница/цифры/._-", color = Palette.Red, fontSize = 13.sp)
+                if (!pwOk) Text("Пароль минимум 6 символов", color = Palette.Red, fontSize = 13.sp)
             }
         },
         confirm = {
-            TextButton(onClick = { onCreate(name, pw, days.toIntOrNull()?.takeIf { it > 0 }, note) }, enabled = nameOk && pwOk && daysOk) {
-                Text("Создать", color = Palette.Sky)
+            DialogButton("Создать", Palette.Red, enabled = nameOk && pwOk && daysOk) {
+                onCreate(name, pw, days.toIntOrNull()?.takeIf { it > 0 }, note)
             }
         },
-        dismiss = { TextButton(onClick = onDismiss) { Text("Отмена", color = Palette.Muted) } },
+        dismiss = { DialogButton("Отмена", Palette.Muted, onClick = onDismiss) },
     )
 }
