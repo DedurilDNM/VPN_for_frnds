@@ -106,7 +106,7 @@ private fun Logo(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
         modifier
             .clip(RoundedCornerShape(24.dp))
@@ -117,7 +117,7 @@ private fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> 
 }
 
 @Composable
-private fun GradientButton(text: String, enabled: Boolean, loading: Boolean, onClick: () -> Unit) {
+internal fun GradientButton(text: String, enabled: Boolean, loading: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -136,7 +136,7 @@ private fun GradientButton(text: String, enabled: Boolean, loading: Boolean, onC
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: String, password: Boolean = false, keyboard: KeyboardType = KeyboardType.Text) {
+internal fun Field(value: String, onChange: (String) -> Unit, label: String, password: Boolean = false, keyboard: KeyboardType = KeyboardType.Text) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -247,7 +247,13 @@ fun WindMark(modifier: Modifier = Modifier) {
 // ---------- главный экран ----------
 
 @Composable
-fun HomeScreen(profile: Profile, status: VpnStatus, onToggle: () -> Unit, onLogout: () -> Unit) {
+fun HomeScreen(
+    profile: Profile,
+    status: VpnStatus,
+    onToggle: () -> Unit,
+    onLogout: () -> Unit,
+    onAdmin: (() -> Unit)? = null,   // только для админа
+) {
     AirBackground {
         Column(
             Modifier
@@ -261,6 +267,7 @@ fun HomeScreen(profile: Profile, status: VpnStatus, onToggle: () -> Unit, onLogo
                 Spacer(Modifier.width(10.dp))
                 Text("VOOZDUH", color = Palette.Text, fontWeight = FontWeight.Black, letterSpacing = 3.sp, fontSize = 18.sp)
                 Spacer(Modifier.weight(1f))
+                if (onAdmin != null) TextButton(onClick = onAdmin) { Text("Пользователи", color = Palette.Sky) }
                 TextButton(onClick = onLogout) { Text("Выйти", color = Palette.Muted) }
             }
 
@@ -411,7 +418,7 @@ private fun lerp(a: Color, b: Color, f: Float) = Color(
     alpha = a.alpha + (b.alpha - a.alpha) * f,
 )
 
-private fun formatDate(unix: Long): String =
+internal fun formatDate(unix: Long): String =
     SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(unix * 1000))
 
 fun formatDuration(ms: Long): String {

@@ -46,6 +46,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val api = PanelApi(server)
                 val r = withContext(Dispatchers.IO) { api.login(username.trim(), password) }
                 save(api.baseUrl, r.token, r.profile)
+                store.adminToken = r.adminToken
+                isAdmin = r.adminToken != null
             } catch (e: ApiException) {
                 error = e.message
             } finally {
@@ -119,6 +121,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         XrayVpnService.stop(getApplication())
         store.logout()
         profile = null
+        isAdmin = false
+        adminUsers = emptyList()
+        adminOpen = false
+    }
+
+    // ---------- админка ----------
+    /** Вошёл с логином/паролем админки: в приложении доступно управление пользователями. */
+    var isAdmin by mutableStateOf(store.adminToken != null && store.token != null)
+        private set
+    var adminOpen by mutableStateOf(false)
+    var adminUsers by mutableStateOf<List<AdminUser>>(emptyList())
+        private set
+    var adminBusy by mutableStateOf(false)
+        private set
+    var adminError by mutableStateOf<String?>(null)
+    /** Выданный доступ (логин + пароль) — показать и предложить «Поделиться». */
+    var issued by mutableStateOf<Pair<String, String>?>(null)
+
+    fun openAdmin(open: Boolean) {
+        adminOpen = open
+        if (open) adminLoad()
+    }
+
+    fun adminLoad() = adminCall { api, t -> adminUsers = api.adminUsers(t) }
+
+    fun adminCreate(username: String, password: String, days: Int?, note: String) = adminCall { api, t ->
+        val r = api.adminCreate(t, username.trim(), password.trim(), days, note.trim())
+        issued = r.user!!.username to r.password!!
+        adminUsers = api.adminUsers(t)
+    }
+
+    fun adminToggle(u: AdminUser) = adminCall { api, t -> api.adminToggle(t, u.id); adminUsers = api.adminUsers(t) }
+
+    fun adminNewPassword(u: AdminUser) = adminCall { api, t ->
+        issued = u.username to api.adminPassword(t, u.id).password!!
+    }
+
+    fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); adminUsers = api.adminUsers(t) }
+
+    fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); adminUsers = api.adminUsers(t) }
+
+    fun adminDelete(u: AdminUser) = adminCall { api, t -> api.adminDelete(t, u.id); adminUsers = api.adminUsers(t) }
+
+    /** Текст для отправки другу: где скачать, адрес сервера, логин и пароль. */
+    fun shareText(username: String, password: String): String {
+        val url = store.server
+        return "VOOZDUH VPN\n" +
+            "1. Скачай приложение: $url/ (войди и нажми «Скачать VOOZDUH VPN»)\n" +
+            "2. Сервер: ${url.removePrefix("https://")}\n" +
+            "Логин: $username\nПароль: $password"
+    }
+
+    private fun adminCall(block: suspend (PanelApi, String) -> Unit) {
+        val token = store.adminToken ?: return
+        if (adminBusy) return
+        adminBusy = true
+        adminError = null
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { block(PanelApi(store.server), token) }
+            } catch (e: ApiException) {
+                if (e.code == 401) { // сменился пароль админа — права пропали, VPN остаётся
+                    store.adminToken = null
+                    isAdmin = false
+                    adminOpen = false
+                }
+                adminError = e.message
+            } finally {
+                adminBusy = false
+            }
+        }
     }
 
     private fun save(baseUrl: String, token: String, p: Profile) {

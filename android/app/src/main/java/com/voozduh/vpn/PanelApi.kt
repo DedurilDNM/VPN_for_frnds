@@ -8,7 +8,31 @@ import java.net.URL
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
-data class LoginResult(val token: String, val profile: Profile)
+data class LoginResult(val token: String, val profile: Profile, val adminToken: String? = null)
+
+/** Пользователь в админке приложения. */
+data class AdminUser(
+    val id: Int,
+    val username: String,
+    val enabled: Boolean,
+    val active: Boolean,
+    val expiresAt: Long?,
+    val note: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = AdminUser(
+            id = o.getInt("id"),
+            username = o.getString("username"),
+            enabled = o.getBoolean("enabled"),
+            active = o.getBoolean("active"),
+            expiresAt = if (o.isNull("expires_at")) null else o.getLong("expires_at"),
+            note = o.optString("note", ""),
+        )
+    }
+}
+
+/** Результат действия админа: пользователь и (если выдан) новый пароль. */
+data class AdminResult(val user: AdminUser?, val password: String?)
 
 /** Клиент API панели. code = 0 — сетевая ошибка. */
 class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
@@ -17,7 +41,47 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     fun login(username: String, password: String): LoginResult {
         val body = JSONObject().put("username", username).put("password", password).toString()
         val o = request("POST", "/api/login", body = body)
-        return parse { LoginResult(o.getString("token"), Profile.fromJson(o.getJSONObject("profile"))) }
+        return parse {
+            LoginResult(
+                token = o.getString("token"),
+                profile = Profile.fromJson(o.getJSONObject("profile")),
+                adminToken = if (o.optBoolean("admin", false)) o.getString("admin_token") else null,
+            )
+        }
+    }
+
+    // ---------- админка ----------
+    fun adminUsers(adminToken: String): List<AdminUser> =
+        request("GET", "/api/admin/users", token = adminToken).let { o ->
+            parse { o.getJSONArray("users").let { a -> (0 until a.length()).map { AdminUser.fromJson(a.getJSONObject(it)) } } }
+        }
+
+    fun adminCreate(adminToken: String, username: String, password: String, days: Int?, note: String): AdminResult {
+        val body = JSONObject().put("username", username).put("password", password)
+            .put("days", days ?: JSONObject.NULL).put("note", note)
+        return adminResult(request("POST", "/api/admin/users", body.toString(), adminToken))
+    }
+
+    fun adminToggle(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/toggle", "{}", adminToken))
+
+    fun adminPassword(adminToken: String, id: Int, password: String = "") =
+        adminResult(request("POST", "/api/admin/users/$id/password", JSONObject().put("password", password).toString(), adminToken))
+
+    fun adminExpiry(adminToken: String, id: Int, days: Int?) =
+        adminResult(request("POST", "/api/admin/users/$id/expiry",
+            JSONObject().put("days", days ?: JSONObject.NULL).toString(), adminToken))
+
+    fun adminRotate(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/rotate", "{}", adminToken))
+
+    fun adminDelete(adminToken: String, id: Int) {
+        request("DELETE", "/api/admin/users/$id", token = adminToken)
+    }
+
+    private fun adminResult(o: JSONObject) = parse {
+        AdminResult(
+            user = o.optJSONObject("user")?.let { AdminUser.fromJson(it) },
+            password = if (o.has("password")) o.getString("password") else null,
+        )
     }
 
     fun profile(token: String): Profile =

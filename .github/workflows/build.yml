@@ -137,6 +137,8 @@ jobs:
           PANEL_TEST_URL: http://127.0.0.1:8000
           PANEL_TEST_USER: ci-user
           PANEL_TEST_PASS: ci-pass-123
+          PANEL_TEST_ADMIN_USER: admin
+          PANEL_TEST_ADMIN_PASS: ci-admin-pass
           E2E_PROFILE: /tmp/profile.json
           E2E_CONFIG_OUT: /tmp/app-config.json
         run: >

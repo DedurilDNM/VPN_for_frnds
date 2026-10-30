@@ -18,5 +18,10 @@ class Store(context: Context) {
         get() = prefs.getString("profile", null)?.let { runCatching { Profile.fromJson(JSONObject(it)) }.getOrNull() }
         set(v) = prefs.edit().putString("profile", v?.toJson()?.toString()).apply()
 
-    fun logout() = prefs.edit().remove("token").remove("profile").apply()
+    /** Токен админа (только когда вошёл с логином/паролем админки). */
+    var adminToken: String?
+        get() = prefs.getString("admin_token", null)
+        set(v) = prefs.edit().putString("admin_token", v).apply()
+
+    fun logout() = prefs.edit().remove("token").remove("profile").remove("admin_token").apply()
 }

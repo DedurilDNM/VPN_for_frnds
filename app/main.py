@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import io
 import os
@@ -10,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import segno
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel
@@ -36,6 +38,21 @@ class LoginIn(BaseModel):
     password: str
 
 
+class UserIn(BaseModel):
+    username: str
+    password: str = ""
+    days: int | None = None
+    note: str = ""
+
+
+class PasswordIn(BaseModel):
+    password: str = ""
+
+
+class ExpiryIn(BaseModel):
+    days: int | None = None
+
+
 def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     s = settings or Settings.from_env()
     s.data_dir.mkdir(parents=True, exist_ok=True)
@@ -45,6 +62,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         runner = XrayRunner(s.xray_bin, s.data_dir / "xray.json") if s.xray_enabled else NullRunner()
     limiter = RateLimiter(limit=5, window=60)
     apk_path = s.data_dir / "app" / "voozduh.apk"
+    admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry)
 
@@ -185,10 +203,18 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             return api_error(401, "Неверный логин или пароль")
         if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
             return api_error(429, "Слишком много попыток, подождите минуту")
+        if is_admin_creds(username, body.password):
+            # админ в приложении: свой VPN-профиль (создаётся один раз) + токен для управления
+            u = db.by_username(s.admin_user)
+            if not u:
+                u = db.create_user(s.admin_user, generate_password(24), None, "админ")
+                sync()
+            return {"token": u.sub_token, "profile": links.profile(u, s, keys),
+                    "admin": True, "admin_token": admin_signer.dumps({"fp": admin_fingerprint()})}
         u = db.authenticate(username, body.password)
         if not u:
             return api_error(401, "Неверный логин или пароль")
-        return {"token": u.sub_token, "profile": links.profile(u, s, keys)}
+        return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
 
     @app.get("/api/profile")
     def api_profile(request: Request):
@@ -198,6 +224,110 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         if not u:
             return api_error(401, "Сессия недействительна, войдите заново")
         return links.profile(u, s, keys)
+
+    # ---------- API админки для приложения ----------
+    def admin_fingerprint() -> str:
+        # меняется вместе с паролем админа -> старые токены перестают работать
+        return hashlib.sha256(f"{s.admin_user}:{s.admin_password}".encode()).hexdigest()[:16]
+
+    def is_admin_creds(username: str, password: str) -> bool:
+        return hmac.compare_digest(username.encode(), s.admin_user.encode()) & \
+            hmac.compare_digest(password.encode(), s.admin_password.encode())
+
+    def require_admin_api(request: Request) -> None:
+        auth = request.headers.get("authorization", "")
+        token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
+        try:
+            data = admin_signer.loads(token, max_age=30 * 86400)
+        except BadSignature:
+            raise HTTPException(401, "Нужен вход администратора")
+        if not hmac.compare_digest(str(data.get("fp", "")), admin_fingerprint()):
+            raise HTTPException(401, "Нужен вход администратора")
+
+    def user_json(u) -> dict:
+        return {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
+                "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at}
+
+    def check_new_user(username: str, password: str) -> None:
+        if not USERNAME_RE.match(username):
+            raise HTTPException(400, "Логин: 3–32 символа, латиница/цифры/._-")
+        if password and len(password) < MIN_PASSWORD:
+            raise HTTPException(400, f"Пароль минимум {MIN_PASSWORD} символов")
+        if username.lower() == s.admin_user.lower():
+            raise HTTPException(409, f"Логин «{username}» уже занят")
+
+    def check_days(days: int | None) -> int | None:
+        if days is not None and not 0 <= days <= 3650:
+            raise HTTPException(400, "Дней: 0–3650")
+        return days or None
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        # для /api/* — JSON {"error": ...}, как ждёт приложение; иначе стандартное поведение
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+        from fastapi.exception_handlers import http_exception_handler
+        return await http_exception_handler(request, exc)
+
+    @app.get("/api/admin/users")
+    def api_admin_users(request: Request):
+        require_admin_api(request)
+        return {"users": [user_json(u) for u in db.list()], "xray": runner.running()}
+
+    @app.post("/api/admin/users")
+    def api_admin_create(request: Request, body: UserIn):
+        require_admin_api(request)
+        username, password = body.username.strip(), body.password.strip()
+        check_new_user(username, password)
+        password = password or generate_password()
+        try:
+            u = db.create_user(username, password, check_days(body.days), body.note.strip()[:200])
+        except UserExists:
+            raise HTTPException(409, f"Логин «{username}» уже занят")
+        sync()
+        return {"user": user_json(u), "password": password}
+
+    def api_user(request: Request, user_id: int):
+        require_admin_api(request)
+        return get_user_or_404(user_id)
+
+    @app.post("/api/admin/users/{user_id}/toggle")
+    def api_admin_toggle(request: Request, user_id: int):
+        u = api_user(request, user_id)
+        db.set_enabled(u.id, not u.enabled)
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
+    @app.post("/api/admin/users/{user_id}/password")
+    def api_admin_password(request: Request, user_id: int, body: PasswordIn):
+        u = api_user(request, user_id)
+        password = body.password.strip()
+        if password and len(password) < MIN_PASSWORD:
+            raise HTTPException(400, f"Пароль минимум {MIN_PASSWORD} символов")
+        password = password or generate_password()
+        db.set_password(u.id, password)
+        return {"user": user_json(db.get(u.id)), "password": password}
+
+    @app.post("/api/admin/users/{user_id}/expiry")
+    def api_admin_expiry(request: Request, user_id: int, body: ExpiryIn):
+        u = api_user(request, user_id)
+        db.set_expiry(u.id, check_days(body.days))
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
+    @app.post("/api/admin/users/{user_id}/rotate")
+    def api_admin_rotate(request: Request, user_id: int):
+        u = api_user(request, user_id)
+        db.rotate(u.id)
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
+    @app.delete("/api/admin/users/{user_id}")
+    def api_admin_delete(request: Request, user_id: int):
+        u = api_user(request, user_id)
+        db.delete(u.id)
+        sync()
+        return {"ok": True}
 
     # ---------- админка ----------
     A = s.admin_path
@@ -283,6 +413,9 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             return redirect(A + "/")
         if password and len(password) < MIN_PASSWORD:
             flash(request, f"Пароль минимум {MIN_PASSWORD} символов")
+            return redirect(A + "/")
+        if username.lower() == s.admin_user.lower():
+            flash(request, f"Логин «{username}» уже занят")
             return redirect(A + "/")
         password = password or generate_password()
         try:

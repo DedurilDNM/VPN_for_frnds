@@ -7,12 +7,14 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.voozduh.vpn.ui.AdminScreen
 import com.voozduh.vpn.ui.HomeScreen
 import com.voozduh.vpn.ui.ImportConfirmDialog
 import com.voozduh.vpn.ui.LoginScreen
@@ -50,7 +52,22 @@ class MainActivity : ComponentActivity() {
                         onLogin = vm::login,
                     )
                 } else {
-                    HomeScreen(profile, status, onToggle = ::toggle, onLogout = vm::logout)
+                    if (vm.isAdmin && vm.adminOpen) {
+                        BackHandler { vm.openAdmin(false) }
+                        AdminScreen(
+                            users = vm.adminUsers, busy = vm.adminBusy, error = vm.adminError, issued = vm.issued,
+                            onBack = { vm.openAdmin(false) }, onRefresh = vm::adminLoad,
+                            onCreate = vm::adminCreate, onToggle = vm::adminToggle, onNewPassword = vm::adminNewPassword,
+                            onExpiry = vm::adminExpiry, onRotate = vm::adminRotate, onDelete = vm::adminDelete,
+                            onShare = { name, pw -> share(vm.shareText(name, pw)) },
+                            onIssuedDismiss = { vm.issued = null },
+                        )
+                    } else {
+                        HomeScreen(
+                            profile, status, onToggle = ::toggle, onLogout = vm::logout,
+                            onAdmin = if (vm.isAdmin) ({ vm.openAdmin(true) }) else null,
+                        )
+                    }
                 }
             }
         }
@@ -64,6 +81,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refresh()
+    }
+
+    private fun share(text: String) {
+        startActivity(Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+            "Поделиться доступом",
+        ))
     }
 
     private fun handleIntent(intent: Intent?) {

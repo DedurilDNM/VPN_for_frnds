@@ -120,6 +120,58 @@ class PanelApiTest {
         assertEquals(true, l.needsConfirmation(trusted = ""))
     }
 
+    @Test
+    fun adminLoginAndUsers() {
+        FakeHttp { method, path, headers, _ ->
+            when {
+                path == "/api/login" -> 200 to """{"token":"T","profile":$profile,"admin":true,"admin_token":"ADM"}"""
+                path == "/api/admin/users" && headers["authorization"] == "Bearer ADM" ->
+                    200 to """{"users":[{"id":1,"username":"vasya","enabled":true,"active":true,"expires_at":null,"note":"","created_at":1}],"xray":true}"""
+                path == "/api/admin/users/1/password" && method == "POST" ->
+                    200 to """{"user":{"id":1,"username":"vasya","enabled":true,"active":true,"expires_at":null,"note":"","created_at":1},"password":"NEWPASS123"}"""
+                else -> 401 to """{"error":"Нужен вход администратора"}"""
+            }
+        }.use { srv ->
+            val api = PanelApi("http://127.0.0.1:${srv.port}")
+            assertEquals("ADM", api.login("admin", "x").adminToken)
+            val users = api.adminUsers("ADM")
+            assertEquals(listOf("vasya"), users.map { it.username })
+            assertNull(users[0].expiresAt)
+            assertEquals("NEWPASS123", api.adminPassword("ADM", 1).password)
+            try {
+                api.adminUsers("WRONG")
+                fail()
+            } catch (e: ApiException) {
+                assertEquals(401, e.code)
+            }
+        }
+    }
+
+    @Test
+    fun regularLoginHasNoAdminToken() {
+        assertNull(PanelApi(base).login("vasya", "right").adminToken)
+    }
+
+    /** CI: админ на настоящей панели — полный цикл управления пользователем. */
+    @Test
+    fun adminContractWithRealPanel() {
+        val url = System.getenv("PANEL_TEST_URL") ?: return
+        val api = PanelApi(url)
+        val r = api.login(System.getenv("PANEL_TEST_ADMIN_USER")!!, System.getenv("PANEL_TEST_ADMIN_PASS")!!)
+        val adm = r.adminToken!!
+        assertEquals(true, r.profile.active) // у админа свой VPN-профиль
+        val created = api.adminCreate(adm, "kt-friend", "", 30, "из теста")
+        val id = created.user!!.id
+        assertEquals(10, created.password!!.length)
+        assertEquals(true, api.login("kt-friend", created.password!!).profile.active)
+        assertEquals(false, api.adminToggle(adm, id).user!!.enabled)
+        assertEquals(null, api.adminExpiry(adm, id, null).user!!.expiresAt)
+        assertEquals("secret777", api.adminPassword(adm, id, "secret777").password)
+        api.adminRotate(adm, id)
+        api.adminDelete(adm, id)
+        assertEquals(false, api.adminUsers(adm).any { it.username == "kt-friend" })
+    }
+
     /** CI: настоящая панель (PANEL_TEST_URL/USER/PASS). */
     @Test
     fun contractWithRealPanel() {
