@@ -1,10 +1,10 @@
 {
 	admin off
 	http_port 80
-	https_port 8443
+	https_port {$PANEL_PORT:8443}
 }
 
-# PANEL_IP — IP моста (relay/relay.sh): панель доступна по https://<IP>:8443 без DNS.
+# PANEL_IP — IP сервера или моста: панель доступна по https://<IP>:<PANEL_PORT> без DNS (./set-address.sh).
 # Сертификаты на IP Let's Encrypt выдаёт только в профиле shortlived (6 дней, Caddy продлевает сам).
 {$PANEL_DOMAIN} {$PANEL_IP} {
 	tls {

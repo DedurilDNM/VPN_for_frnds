@@ -1,7 +1,7 @@
 services:
   panel:
     build: .
-    network_mode: host        # xray слушает :443, панель — 127.0.0.1:8000
+    network_mode: host        # xray слушает :VLESS_PORT (443), панель — 127.0.0.1:8000
     env_file: .env
     volumes:
       - ./data:/data
@@ -9,10 +9,11 @@ services:
 
   caddy:
     image: caddy:2
-    network_mode: host        # :80 (ACME) и :8443 (HTTPS панели)
+    network_mode: host        # :80 (ACME) и :PANEL_PORT (HTTPS панели, по умолчанию 8443)
     environment:
       - PANEL_DOMAIN=${PANEL_DOMAIN}
       - PANEL_IP=${PANEL_IP:-}
+      - PANEL_PORT=${PANEL_PORT:-8443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
