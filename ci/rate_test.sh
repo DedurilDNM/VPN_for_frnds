@@ -19,7 +19,7 @@ ip netns exec relay nft -f /tmp/relay.nft
 mkdir -p /tmp/www && head -c 30000000 /dev/urandom > /tmp/www/big.bin
 (cd /tmp/www && ip netns exec target python3 -m http.server 9443 --bind 10.0.2.2 >/dev/null 2>&1 &)
 sleep 1
-mbps() { ip netns exec client curl -s -o /dev/null -m 6 -w '%{speed_download}' http://10.0.1.1:9443/big.bin | awk '{printf "%.1f", $1*8/1e6}'; }
+mbps() { { ip netns exec client curl -s -o /dev/null -m 6 -w '%{speed_download}' http://10.0.1.1:9443/big.bin || true; } | awk '{printf "%.1f", $1*8/1e6}'; }  # -m 6 обрывает загрузку специально
 
 ip netns exec relay env APPLY=0 IF=r0 bash "$D/relay/rate.sh" 5mbit
 one=$(mbps)
