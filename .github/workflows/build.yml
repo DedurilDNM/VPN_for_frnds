@@ -34,7 +34,7 @@ jobs:
           for ip in "" "203.0.113.7"; do
             docker run --rm -e PANEL_DOMAIN=198-51-100-1.sslip.io -e PANEL_IP="$ip" -e PANEL_PORT=2083 \
               -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy adapt --config /etc/caddy/Caddyfile > /tmp/caddy.json
-            python3 -c "import json,sys; c=json.load(open('/tmp/caddy.json')); s=json.dumps(c); print('hosts:', [r['match'][0]['host'] for r in c['apps']['http']['servers']['srv0']['routes']]); assert 'shortlived' in s; assert ':2083' in s"
+            python3 -c "import json,sys; c=json.load(open('/tmp/caddy.json')); s=json.dumps(c); print('hosts:', [r['match'][0]['host'] for r in c['apps']['http']['servers']['srv0']['routes']]); assert 'shortlived' in s; assert ':2083' in s; print('default_sni:', [p.get('default_sni') for p in c['apps']['tls'].get('automation',{}).get('policies',[])] or c['apps']['http']['servers']['srv0'].get('tls_connection_policies'))"
           done
       - name: Compose config
         run: cp .env.example .env && docker compose config -q

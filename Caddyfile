@@ -1,5 +1,8 @@
 {
 	admin off
+	# клиенты по IP не шлют SNI, а мост (DNAT) подменяет адрес назначения на IP этого сервера —
+	# поэтому без SNI явно выбираем сертификат PANEL_IP
+	default_sni {$PANEL_IP:localhost}
 	http_port 80
 	https_port {$PANEL_PORT:8443}
 }
