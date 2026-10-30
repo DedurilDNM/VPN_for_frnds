@@ -32,12 +32,14 @@ jobs:
       - name: Caddyfile valid with and without relay IP
         run: |
           for ip in "" "203.0.113.7"; do
-            docker run --rm -e PANEL_DOMAIN=198-51-100-1.sslip.io -e PANEL_IP="$ip" -e PANEL_PORT=2083 \
+            docker run --rm -e PANEL_DOMAIN=198-51-100-1.sslip.io -e PANEL_IP="$ip" -e PANEL_PORT=2083 -e PANEL_SNI="${ip:-localhost}" \
               -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy adapt --config /etc/caddy/Caddyfile > /tmp/caddy.json
-            python3 -c "import json,sys; c=json.load(open('/tmp/caddy.json')); s=json.dumps(c); print('hosts:', [r['match'][0]['host'] for r in c['apps']['http']['servers']['srv0']['routes']]); assert 'shortlived' in s; assert ':2083' in s; print('default_sni:', [p.get('default_sni') for p in c['apps']['tls'].get('automation',{}).get('policies',[])] or c['apps']['http']['servers']['srv0'].get('tls_connection_policies'))"
+            python3 -c "import json,sys; c=json.load(open('/tmp/caddy.json')); s=json.dumps(c); print('hosts:', [r['match'][0]['host'] for r in c['apps']['http']['servers']['srv0']['routes']]); assert 'shortlived' in s; assert ':2083' in s; print('tls policies:', c['apps']['http']['servers']['srv0'].get('tls_connection_policies')); assert ('${ip:-localhost}' in s)"
           done
-      - name: Compose config
-        run: cp .env.example .env && docker compose config -q
+      - name: Compose config (PANEL_SNI falls back to localhost / follows PANEL_IP)
+        run: |
+          cp .env.example .env && docker compose config | grep -q "PANEL_SNI: localhost"
+          echo "PANEL_IP=203.0.113.7" >> .env && docker compose config | grep -q "PANEL_SNI: 203.0.113.7"
 
   android:
     runs-on: ubuntu-24.04

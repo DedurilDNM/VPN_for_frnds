@@ -13,6 +13,7 @@ services:
     environment:
       - PANEL_DOMAIN=${PANEL_DOMAIN}
       - PANEL_IP=${PANEL_IP:-}
+      - PANEL_SNI=${PANEL_IP:-localhost}
       - PANEL_PORT=${PANEL_PORT:-8443}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
