@@ -2,8 +2,9 @@
 """Нагрузочный тест VPN: N «пользователей» одновременно качают через настоящий туннель.
 
 Запуск (на московском мосте или любом сервере с Linux):
-  python3 tools/loadtest.py --panel https://135.136.188.105:9443 --user loadtest --password ... \
+  python3 tools/loadtest.py --panel https://217.60.1.14:9443 --insecure --user loadtest --password ... \
       --server 217.60.1.14 --xray ./xray
+(на самом мосте его собственный IP не пробрасывается — поэтому панель и сервер по IP основного)
 
 Клиентский конфиг — как в Android-приложении (ConfigBuilder.kt): Reality, XHTTP/TCP, отпечаток из профиля,
 фрагментация ClientHello. Только stdlib + curl + бинарь xray.
@@ -23,13 +24,16 @@ from concurrent.futures import ThreadPoolExecutor
 SOCKS = "127.0.0.1:10808"
 
 
-def fetch_profile(panel: str, user: str, password: str) -> dict:
+def fetch_profile(panel: str, user: str, password: str, insecure: bool = False) -> dict:
     req = urllib.request.Request(
         panel.rstrip("/") + "/api/login",
         data=json.dumps({"username": user, "password": password}).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
+    ctx = ssl.create_default_context()
+    if insecure:  # панель по IP основного сервера (на нём сертификат для IP моста)
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
         p = json.load(r)["profile"]
     if not p["active"] or not p["server"]:
         sys.exit("Пользователь неактивен")
@@ -102,13 +106,14 @@ def main() -> None:
     ap.add_argument("--password", required=True)
     ap.add_argument("--xray", default="./xray")
     ap.add_argument("--server", help="IP Xray-сервера (если клиент запущен на самом мосте)")
+    ap.add_argument("--insecure", action="store_true", help="не проверять сертификат панели")
     ap.add_argument("--steps", default="1,3,5,10,20,30")
     ap.add_argument("--seconds", type=float, default=15)
     ap.add_argument("--url", default="https://speed.cloudflare.com/__down?bytes=100000000")
     ap.add_argument("--probe", default="https://www.google.com/generate_204")
     a = ap.parse_args()
 
-    cfg = client_config(fetch_profile(a.panel, a.user, a.password), a.server)
+    cfg = client_config(fetch_profile(a.panel, a.user, a.password, a.insecure), a.server)
     path = os.path.join(tempfile.mkdtemp(), "client.json")
     json.dump(cfg, open(path, "w"))
     xray = subprocess.Popen([a.xray, "run", "-c", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
