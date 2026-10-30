@@ -1,0 +1,120 @@
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from .security import hash_password, verify_password
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    uuid TEXT NOT NULL UNIQUE,
+    sub_token TEXT NOT NULL UNIQUE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    expires_at INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+);
+"""
+
+
+@dataclass
+class User:
+    id: int
+    username: str
+    password_hash: str
+    uuid: str
+    sub_token: str
+    enabled: bool
+    expires_at: int | None
+    note: str
+    created_at: int
+
+    def is_expired(self, now: float | None = None) -> bool:
+        return self.expires_at is not None and self.expires_at <= (now or time.time())
+
+    def is_active(self, now: float | None = None) -> bool:
+        return self.enabled and not self.is_expired(now)
+
+
+class UserExists(Exception):
+    pass
+
+
+class DB:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.executescript(SCHEMA)
+
+    def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(sql, args).fetchall()
+
+    @staticmethod
+    def _user(row) -> User | None:
+        if row is None:
+            return None
+        d = dict(row)
+        d["enabled"] = bool(d["enabled"])
+        return User(**d)
+
+    def create_user(self, username: str, password: str, days: int | None = None, note: str = "") -> User:
+        expires = int(time.time() + days * 86400) if days else None
+        try:
+            rows = self._q(
+                "INSERT INTO users(username,password_hash,uuid,sub_token,expires_at,note,created_at)"
+                " VALUES(?,?,?,?,?,?,?) RETURNING *",
+                (username, hash_password(password), str(uuid.uuid4()), secrets.token_urlsafe(24),
+                 expires, note, int(time.time())),
+            )
+        except sqlite3.IntegrityError as e:
+            raise UserExists(username) from e
+        return self._user(rows[0])
+
+    def get(self, user_id: int) -> User | None:
+        rows = self._q("SELECT * FROM users WHERE id=?", (user_id,))
+        return self._user(rows[0] if rows else None)
+
+    def by_username(self, username: str) -> User | None:
+        rows = self._q("SELECT * FROM users WHERE username=?", (username,))
+        return self._user(rows[0] if rows else None)
+
+    def by_token(self, token: str) -> User | None:
+        rows = self._q("SELECT * FROM users WHERE sub_token=?", (token,))
+        return self._user(rows[0] if rows else None)
+
+    def list(self) -> list[User]:
+        return [self._user(r) for r in self._q("SELECT * FROM users ORDER BY id")]
+
+    def authenticate(self, username: str, password: str) -> User | None:
+        u = self.by_username(username)
+        if u and verify_password(password, u.password_hash):
+            return u
+        return None
+
+    def set_enabled(self, user_id: int, enabled: bool) -> None:
+        self._q("UPDATE users SET enabled=? WHERE id=?", (int(enabled), user_id))
+
+    def set_password(self, user_id: int, password: str) -> None:
+        self._q("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id))
+
+    def set_expiry(self, user_id: int, days: int | None) -> None:
+        expires = int(time.time() + days * 86400) if days else None
+        self._q("UPDATE users SET expires_at=? WHERE id=?", (expires, user_id))
+
+    def rotate(self, user_id: int) -> None:
+        self._q("UPDATE users SET uuid=?, sub_token=? WHERE id=?",
+                (str(uuid.uuid4()), secrets.token_urlsafe(24), user_id))
+
+    def delete(self, user_id: int) -> None:
+        self._q("DELETE FROM users WHERE id=?", (user_id,))

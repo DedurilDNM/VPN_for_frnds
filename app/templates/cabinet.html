@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="row"><h1>{{ title }}</h1>
+  <form method="post" action="/logout"><button class="link">Выйти</button></form></header>
+<div class="card">
+  <p>Привет, <b>{{ u.username }}</b>!
+  {% if u.is_active() %}<span class="ok">доступ активен</span>{% else %}<span class="err">доступ отключён</span>{% endif %}
+  · до: {{ fmt_expiry(u.expires_at) }}</p>
+</div>
+{% if u.is_active() %}
+<div class="card">
+  <h2>1. Установи приложение</h2>
+  <p><b>Hiddify</b> — бесплатно, Android и iPhone:
+    <a href="https://play.google.com/store/apps/details?id=app.hiddify.com" target="_blank" rel="noopener">Google Play</a> ·
+    <a href="https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532" target="_blank" rel="noopener">App Store</a>.
+    Подойдут и Happ, v2RayTun, Streisand.</p>
+  <h2>2. Добавь подписку</h2>
+  <div class="btns">
+    {% for name, url in deep.items() %}<a class="btn{% if loop.first %} primary{% endif %}" href="{{ url }}">Открыть в {{ name }}</a>{% endfor %}
+  </div>
+  <p>Или скопируй ссылку и вставь в приложении («+» → из буфера):</p>
+  <div class="row"><input id="sub" readonly value="{{ sub_url }}"><button type="button" onclick="copySub()">Копировать</button></div>
+  <p>Или отсканируй QR с другого устройства:</p>
+  <img class="qr" src="/qr.svg" alt="QR подписки" width="240" height="240">
+  <h2>3. Нажми «Подключить»</h2>
+  <p class="muted">Ссылка — личная, не пересылай её. Совет: добавь эту страницу на главный экран («Поделиться» → «На экран Домой»).</p>
+</div>
+<script>
+function copySub(){const i=document.getElementById('sub');i.select();
+navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execCommand('copy');}
+</script>
+{% endif %}
+{% endblock %}

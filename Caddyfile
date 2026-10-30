@@ -1,0 +1,14 @@
+{
+	http_port 80
+	https_port 8443
+}
+
+{$PANEL_DOMAIN} {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	encode gzip
+	reverse_proxy 127.0.0.1:8000
+}

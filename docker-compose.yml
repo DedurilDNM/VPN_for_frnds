@@ -1,0 +1,23 @@
+services:
+  panel:
+    build: .
+    network_mode: host        # xray слушает :443, панель — 127.0.0.1:8000
+    env_file: .env
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    network_mode: host        # :80 (ACME) и :8443 (HTTPS панели)
+    environment:
+      - PANEL_DOMAIN=${PANEL_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

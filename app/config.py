@@ -1,0 +1,51 @@
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _bool(v: str | None, default: bool) -> bool:
+    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass
+class Settings:
+    data_dir: Path = Path("data")
+    server_addr: str = "127.0.0.1"          # IP/домен, куда подключаются VPN-клиенты
+    panel_url: str = "http://127.0.0.1:8000"  # публичный URL панели (для ссылок подписки)
+    admin_user: str = "admin"
+    admin_password: str = ""
+    admin_path: str = "/admin"
+    secret_key: str = field(default_factory=lambda: secrets.token_hex(32))
+    vless_port: int = 443
+    reality_dest: str = "www.microsoft.com:443"
+    reality_sni: str = "www.microsoft.com"
+    xray_bin: str = "xray"
+    xray_enabled: bool = True
+    cookie_secure: bool = True
+    sync_interval: int = 60
+    title: str = "Friends VPN"
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        e = os.environ.get
+        s = cls(
+            data_dir=Path(e("DATA_DIR", "data")),
+            server_addr=e("SERVER_ADDR", cls.server_addr),
+            panel_url=e("PANEL_URL", cls.panel_url).rstrip("/"),
+            admin_user=e("ADMIN_USER", cls.admin_user),
+            admin_password=e("ADMIN_PASSWORD", ""),
+            admin_path="/" + e("ADMIN_PATH", "admin").strip("/"),
+            secret_key=e("SECRET_KEY") or secrets.token_hex(32),
+            vless_port=int(e("VLESS_PORT", "443")),
+            reality_dest=e("REALITY_DEST", cls.reality_dest),
+            reality_sni=e("REALITY_SNI", cls.reality_sni),
+            xray_bin=e("XRAY_BIN", cls.xray_bin),
+            xray_enabled=_bool(e("XRAY_ENABLED"), True),
+            cookie_secure=_bool(e("COOKIE_SECURE"), True),
+            sync_interval=int(e("SYNC_INTERVAL", "60")),
+            title=e("TITLE", cls.title),
+        )
+        if len(s.admin_password) < 8:
+            raise RuntimeError("ADMIN_PASSWORD must be set (min 8 chars)")
+        return s

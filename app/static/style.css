@@ -1,0 +1,21 @@
+:root{--bg:#f3f4f6;--card:#fff;--fg:#111827;--muted:#6b7280;--acc:#2563eb;--ok:#059669;--err:#dc2626;--line:#e5e7eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0f19;--card:#151b2b;--fg:#e5e7eb;--muted:#9ca3af;--line:#273043}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{margin:0 auto;padding:16px}.narrow{max-width:520px}.wide{max-width:1100px}
+h1{font-size:1.5rem;margin:.5rem 0}h2{font-size:1.1rem;margin:1rem 0 .4rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+label{display:block;margin:8px 0}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+button,.btn{display:inline-block;padding:10px 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:inherit;cursor:pointer;text-decoration:none;text-align:center}
+.btn{background:var(--line);color:var(--fg)}.btn.primary{background:var(--acc);color:#fff}
+button.link{background:none;color:var(--acc);padding:0}button.danger{background:var(--err)}
+.btns{display:grid;gap:8px}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.row input{flex:1}.ok{color:var(--ok)}.err{color:var(--err)}.muted{color:var(--muted);font-size:.9rem}
+.msg{border-color:var(--acc);word-break:break-all}.qr{display:block;margin:8px auto;background:#fff;border-radius:8px;width:240px;height:240px}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.table{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.actions{display:flex;flex-wrap:wrap;gap:6px}.actions form{display:flex;gap:4px}
+.actions input{width:auto;padding:6px}.actions button{padding:6px 10px;font-size:.85rem}
+.card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}

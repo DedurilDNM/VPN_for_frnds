@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Админка — {{ title }}{% endblock %}
+{% block body %}
+<h1>Админка</h1>
+<form method="post" action="{{ admin }}/login" class="card">
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  <label>Логин <input name="username" autocomplete="username" required autocapitalize="none"></label>
+  <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Войти</button>
+</form>
+{% endblock %}

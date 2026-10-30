@@ -1,0 +1,275 @@
+import asyncio
+import contextlib
+import hmac
+import io
+import logging
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import segno
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import links
+from .config import Settings
+from .db import DB, UserExists
+from .security import RateLimiter, generate_password
+from .xray import NullRunner, RealityKeys, XrayRunner, build_config
+
+log = logging.getLogger("panel")
+HERE = Path(__file__).parent
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+MIN_PASSWORD = 6
+
+
+def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
+    s = settings or Settings.from_env()
+    s.data_dir.mkdir(parents=True, exist_ok=True)
+    db = DB(s.data_dir / "panel.db")
+    keys = RealityKeys.load_or_create(s.data_dir / "reality.json")
+    if runner is None:
+        runner = XrayRunner(s.xray_bin, s.data_dir / "xray.json") if s.xray_enabled else NullRunner()
+    limiter = RateLimiter(limit=5, window=60)
+    tpl = Jinja2Templates(directory=HERE / "templates")
+    tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry)
+
+    def sync() -> None:
+        try:
+            runner.apply(build_config(db.list(), s, keys))
+        except Exception:
+            log.exception("xray sync failed")
+
+    async def ticker():
+        while True:
+            await asyncio.sleep(s.sync_interval)
+            await asyncio.to_thread(sync)  # отключает просроченных + перезапускает упавший xray
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        sync()
+        task = asyncio.create_task(ticker())
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        runner.stop()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.db, app.state.runner, app.state.keys, app.state.settings = db, runner, keys, s
+
+    @app.middleware("http")
+    async def origin_check(request: Request, call_next):
+        if request.method == "POST":
+            origin = request.headers.get("origin") or request.headers.get("referer")
+            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+                return PlainTextResponse("bad origin", status_code=403)
+        resp = await call_next(request)
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        return resp
+
+    app.add_middleware(SessionMiddleware, secret_key=s.secret_key, session_cookie="sid",
+                       same_site="strict", https_only=s.cookie_secure, max_age=30 * 86400)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def redirect(url: str) -> RedirectResponse:
+        return RedirectResponse(url, status_code=303)
+
+    def flash(request: Request, msg: str) -> None:
+        request.session["flash"] = msg
+
+    def pop_flash(request: Request) -> str | None:
+        return request.session.pop("flash", None)
+
+    # ---------- кабинет друга ----------
+    def current_user(request: Request):
+        uid = request.session.get("uid")
+        u = db.get(uid) if uid else None
+        if uid and not u:
+            request.session.pop("uid", None)
+        return u
+
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True, "xray": runner.running()}
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request):
+        u = current_user(request)
+        if not u:
+            return tpl.TemplateResponse(request, "login.html", {"error": pop_flash(request)})
+        return tpl.TemplateResponse(request, "cabinet.html", {
+            "u": u, "sub_url": links.sub_url(u, s), "deep": links.deep_links(u, s),
+        })
+
+    @app.post("/login")
+    def login(request: Request, username: str = Form(...), password: str = Form(...)):
+        if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
+            flash(request, "Слишком много попыток, подождите минуту")
+            return redirect("/")
+        u = db.authenticate(username.strip(), password)
+        if not u:
+            flash(request, "Неверный логин или пароль")
+            return redirect("/")
+        request.session["uid"] = u.id
+        return redirect("/")
+
+    @app.post("/logout")
+    def logout(request: Request):
+        request.session.pop("uid", None)
+        return redirect("/")
+
+    @app.get("/qr.svg")
+    def qr(request: Request):
+        u = current_user(request)
+        if not u:
+            raise HTTPException(401)
+        buf = io.BytesIO()
+        segno.make(links.sub_url(u, s), error="m").save(buf, kind="svg", scale=6, border=2, xmldecl=False)
+        return Response(buf.getvalue(), media_type="image/svg+xml", headers={"cache-control": "no-store"})
+
+    @app.get("/sub/{token}")
+    def subscription(token: str):
+        u = db.by_token(token)
+        if not u or not u.is_active():
+            raise HTTPException(404)
+        return PlainTextResponse(links.sub_body(u, s, keys), headers=links.sub_headers(u, s))
+
+    # ---------- админка ----------
+    A = s.admin_path
+
+    def require_admin(request: Request) -> None:
+        if not request.session.get("admin"):
+            raise HTTPException(303, headers={"Location": f"{A}/login"})
+
+    @app.get(A + "/login", response_class=HTMLResponse)
+    def admin_login_page(request: Request):
+        return tpl.TemplateResponse(request, "admin_login.html", {"error": pop_flash(request)})
+
+    @app.post(A + "/login")
+    def admin_login(request: Request, username: str = Form(...), password: str = Form(...)):
+        if not limiter.hit(f"a:{client_ip(request)}"):
+            flash(request, "Слишком много попыток, подождите минуту")
+            return redirect(f"{A}/login")
+        ok = hmac.compare_digest(username.encode(), s.admin_user.encode()) & \
+            hmac.compare_digest(password.encode(), s.admin_password.encode())
+        if not ok:
+            flash(request, "Неверный логин или пароль")
+            return redirect(f"{A}/login")
+        request.session["admin"] = True
+        return redirect(A + "/")
+
+    @app.post(A + "/logout")
+    def admin_logout(request: Request):
+        request.session.pop("admin", None)
+        return redirect(f"{A}/login")
+
+    @app.get(A, include_in_schema=False)
+    def admin_root():
+        return redirect(A + "/")
+
+    @app.get(A + "/", response_class=HTMLResponse)
+    def admin_index(request: Request):
+        require_admin(request)
+        return tpl.TemplateResponse(request, "admin_users.html", {
+            "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
+            "panel_url": s.panel_url,
+        })
+
+    def parse_days(days: str) -> int | None:
+        days = days.strip()
+        if not days:
+            return None
+        if not days.isdigit() or int(days) > 3650:
+            raise HTTPException(400, "Дней: 0–3650")
+        return int(days) or None
+
+    @app.post(A + "/users")
+    def admin_create(request: Request, username: str = Form(...), password: str = Form(""),
+                     days: str = Form(""), note: str = Form("")):
+        require_admin(request)
+        username, password = username.strip(), password.strip()
+        if not USERNAME_RE.match(username):
+            flash(request, "Логин: 3–32 символа, латиница/цифры/._-")
+            return redirect(A + "/")
+        if password and len(password) < MIN_PASSWORD:
+            flash(request, f"Пароль минимум {MIN_PASSWORD} символов")
+            return redirect(A + "/")
+        password = password or generate_password()
+        try:
+            db.create_user(username, password, parse_days(days), note.strip()[:200])
+        except UserExists:
+            flash(request, f"Логин «{username}» уже занят")
+            return redirect(A + "/")
+        sync()
+        flash(request, f"Создан: {username} / {password} — вход: {s.panel_url}/")
+        return redirect(A + "/")
+
+    def get_user_or_404(user_id: int):
+        u = db.get(user_id)
+        if not u:
+            raise HTTPException(404)
+        return u
+
+    @app.post(A + "/users/{user_id}/toggle")
+    def admin_toggle(request: Request, user_id: int):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        db.set_enabled(u.id, not u.enabled)
+        sync()
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/password")
+    def admin_password(request: Request, user_id: int, password: str = Form("")):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        password = password.strip()
+        if password and len(password) < MIN_PASSWORD:
+            flash(request, f"Пароль минимум {MIN_PASSWORD} символов")
+            return redirect(A + "/")
+        password = password or generate_password()
+        db.set_password(u.id, password)
+        flash(request, f"Новый пароль {u.username}: {password}")
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/expiry")
+    def admin_expiry(request: Request, user_id: int, days: str = Form("")):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        db.set_expiry(u.id, parse_days(days))
+        sync()
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/rotate")
+    def admin_rotate(request: Request, user_id: int):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        db.rotate(u.id)
+        sync()
+        flash(request, f"Ключи {u.username} перевыпущены — старые устройства отключены, нужно заново импортировать подписку")
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/delete")
+    def admin_delete(request: Request, user_id: int):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        db.delete(u.id)
+        sync()
+        flash(request, f"Удалён: {u.username}")
+        return redirect(A + "/")
+
+    return app
+
+
+def run() -> FastAPI:  # точка входа uvicorn --factory
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    return create_app()
