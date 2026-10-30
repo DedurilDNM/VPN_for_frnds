@@ -11,7 +11,7 @@ def vless_link(u: User, s: Settings, keys: RealityKeys) -> str:
     params = {"encryption": "none"}
     if client_flow(s):
         params["flow"] = client_flow(s)
-    params.update({"security": "reality", "sni": s.reality_sni, "fp": "chrome",
+    params.update({"security": "reality", "sni": s.reality_sni, "fp": s.fingerprint,
                    "pbk": keys.public_key, "sid": keys.short_id, "type": s.transport})
     if s.transport == "xhttp":
         params.update({"path": xhttp_path(keys), "mode": "auto"})
@@ -58,7 +58,7 @@ def profile(u: User, s: Settings, keys: RealityKeys) -> dict:
         p["server"] = {
             "host": s.server_addr, "port": s.vless_port, "uuid": u.uuid, "flow": client_flow(s),
             "sni": s.reality_sni, "public_key": keys.public_key, "short_id": keys.short_id,
-            "fingerprint": "chrome", "network": s.transport,
+            "fingerprint": s.fingerprint, "network": s.transport,
             "path": xhttp_path(keys) if s.transport == "xhttp" else "",
         }
     return p

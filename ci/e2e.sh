@@ -32,6 +32,10 @@ for i in $(seq 20); do nc -z 127.0.0.1 2080 2>/dev/null && break; sleep 0.5; don
 curl -fsS --max-time 10 -x socks5h://127.0.0.1:2080 "$probe_url" >/dev/null 2>&1 || loop=1
 kill $LP; wait $LP 2>/dev/null
 bad=0; probe --break-uuid || bad=1
+# какие uTLS-отпечатки проходят Reality этого сервера (для FINGERPRINT в .env)
+for fp in chrome firefox safari ios edge android randomized; do
+  if probe --fp=$fp && grep -q '^ip=' /tmp/trace; then echo "FP $fp: OK"; else echo "FP $fp: FAIL"; fi
+done
 echo "===== server"; tail -n 20 /tmp/panel-e2e.log
 echo "RESULT: tunnel=$ok reject_foreign_uuid=$bad block_server_loopback=$loop"
 [ $ok = 1 ] && [ $bad = 1 ] && [ $loop = 1 ]

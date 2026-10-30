@@ -21,6 +21,8 @@ class Settings:
     # xhttp — трафик внутри одного HTTP/2-соединения (DPI в РФ режет поток новых TCP+Vision соединений);
     # tcp — классический VLESS+Vision
     transport: str = "xhttp"
+    # uTLS-отпечаток клиента Reality (на Android с chrome бывает «подключено, но нет трафика»)
+    fingerprint: str = "chrome"
     reality_dest: str = "www.microsoft.com:443"
     reality_sni: str = "www.microsoft.com"
     xray_bin: str = "xray"
@@ -43,6 +45,7 @@ class Settings:
             secret_key=e("SECRET_KEY") or secrets.token_hex(32),
             vless_port=int(e("VLESS_PORT", "443")),
             transport=e("TRANSPORT", cls.transport),
+            fingerprint=e("FINGERPRINT", cls.fingerprint),
             reality_dest=e("REALITY_DEST", cls.reality_dest),
             reality_sni=e("REALITY_SNI", cls.reality_sni),
             xray_bin=e("XRAY_BIN", cls.xray_bin),

@@ -145,3 +145,14 @@ def test_tcp_vision_transport_still_supported(tmp_path, settings):
     assert inb["settings"]["clients"][0]["flow"] == "xtls-rprx-vision"
     q = {k: v[0] for k, v in parse_qs(urlsplit(vless_link(u, settings, keys)).query).items()}
     assert q["type"] == "tcp" and q["flow"] == "xtls-rprx-vision" and "path" not in q
+
+
+def test_fingerprint_configurable(tmp_path, settings):
+    settings.fingerprint = "firefox"
+    db = DB(tmp_path / "t.db")
+    u = db.create_user("fpuser", "pass123")
+    keys = RealityKeys.generate()
+    from app.links import profile
+    assert profile(u, settings, keys)["server"]["fingerprint"] == "firefox"
+    q = {k: v[0] for k, v in parse_qs(urlsplit(vless_link(u, settings, keys)).query).items()}
+    assert q["fp"] == "firefox"
