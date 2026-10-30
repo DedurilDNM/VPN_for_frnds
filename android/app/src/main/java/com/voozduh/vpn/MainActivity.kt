@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent) // при повороте экрана ссылку не импортируем снова
         setContent {
             VoozduhTheme {
                 val status by VpnState.status.collectAsStateWithLifecycle()

@@ -77,10 +77,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val p = withContext(Dispatchers.IO) { PanelApi(store.server).profile(token) }
+                if (store.token != token) return@launch // за время запроса вышли или вошли заново
                 store.profile = p
                 profile = p
             } catch (e: ApiException) {
-                if (e.code == 401) logout()
+                if (e.code == 401 && store.token == token) logout()
             }
         }
     }

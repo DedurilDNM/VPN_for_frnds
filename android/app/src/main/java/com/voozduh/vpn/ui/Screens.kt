@@ -325,9 +325,15 @@ private fun StatusText(status: VpnStatus, active: Boolean) {
 private fun PowerButton(status: VpnStatus, enabled: Boolean, onClick: () -> Unit) {
     val connected = status is VpnStatus.Connected
     val connecting = status is VpnStatus.Connecting || status is VpnStatus.Stopping
-    val t = rememberInfiniteTransition(label = "power")
-    val pulse by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "pulse")
-    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "spin")
+    // бесконечные анимации создаются только когда нужны — в покое кадры не перерисовываются
+    val pulse = if (connected) {
+        rememberInfiniteTransition(label = "pulse")
+            .animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "pulse").value
+    } else 0f
+    val spin = if (connecting) {
+        rememberInfiniteTransition(label = "spin")
+            .animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "spin").value
+    } else 0f
     val glow by animateFloatAsState(if (connected) 1f else 0f, tween(700), label = "glow")
 
     Box(

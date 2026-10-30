@@ -17,11 +17,17 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     fun login(username: String, password: String): LoginResult {
         val body = JSONObject().put("username", username).put("password", password).toString()
         val o = request("POST", "/api/login", body = body)
-        return LoginResult(o.getString("token"), Profile.fromJson(o.getJSONObject("profile")))
+        return parse { LoginResult(o.getString("token"), Profile.fromJson(o.getJSONObject("profile"))) }
     }
 
     fun profile(token: String): Profile =
-        Profile.fromJson(request("GET", "/api/profile", token = token))
+        request("GET", "/api/profile", token = token).let { parse { Profile.fromJson(it) } }
+
+    private inline fun <T> parse(block: () -> T): T = try {
+        block()
+    } catch (e: org.json.JSONException) {
+        throw ApiException(0, "Неожиданный ответ сервера")
+    }
 
     private fun request(method: String, path: String, body: String? = null, token: String? = null): JSONObject {
         val conn = try {

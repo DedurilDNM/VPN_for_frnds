@@ -13,18 +13,23 @@ import android.util.Log
 import com.voozduh.core.xraycore.Xraycore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class XrayVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // старт и стоп выполняются строго по очереди: стоп во время подключения дождётся его и всё закроет
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val serial = Dispatchers.IO.limitedParallelism(1)
     private var tun: ParcelFileDescriptor? = null
     @Volatile private var running = false
+    @Volatile private var stopRequested = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopVpn()
+            ACTION_STOP -> stopVpn(startId)
             else -> startVpn()
         }
         return START_NOT_STICKY
@@ -36,16 +41,19 @@ class XrayVpnService : VpnService() {
             startForegroundCompat(notification(getString(if (running) R.string.status_connected else R.string.status_connecting)))
             return
         }
+        stopRequested = false
         VpnState.set(VpnStatus.Connecting)
         startForegroundCompat(notification(getString(R.string.status_connecting)))
-        scope.launch {
+        scope.launch(serial) {
             try {
                 val server = Store(this@XrayVpnService).profile?.server
                     ?: error(getString(R.string.err_no_access))
                 val pfd = openTun()
                 tun = pfd
+                if (stopRequested) return@launch cleanup()
                 Xraycore.start(ConfigBuilder.build(server), pfd.fd)
                 running = true
+                if (stopRequested) return@launch cleanup()
                 VpnState.set(VpnStatus.Connected(System.currentTimeMillis()))
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, notification(getString(R.string.status_connected)))
@@ -76,23 +84,25 @@ class XrayVpnService : VpnService() {
         return b.establish() ?: error(getString(R.string.err_vpn_permission))
     }
 
-    private fun stopVpn() {
+    private fun stopVpn(startId: Int = -1) {
+        stopRequested = true
         if (VpnState.status.value is VpnStatus.Stopped) {
-            stopSelf()
+            stopSelf(startId)
             return
         }
         VpnState.set(VpnStatus.Stopping)
-        scope.launch {
+        scope.launch(serial) {
             cleanup()
             VpnState.set(VpnStatus.Stopped)
             VpnTileService.refresh(this@XrayVpnService)
-            stopSelf()
+            // stopSelf(startId) не убьёт сервис, если после этого стопа уже пришёл новый старт
+            if (startId == -1) stopSelf() else stopSelf(startId)
         }
     }
 
     @Synchronized
     private fun cleanup() {
-        if (running) runCatching { Xraycore.stop() }
+        runCatching { Xraycore.stop() } // ядро глобальное в процессе; Stop() идемпотентен
         running = false
         runCatching { tun?.close() }
         tun = null

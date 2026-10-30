@@ -9,6 +9,7 @@ env:
   # Сервер (Dockerfile) и ядро приложения (android/xraycore/go.mod) проверяются вместе в e2e
   XRAY_SERVER_VERSION: v26.10.29
   NDK_VERSION: 28.2.13676358
+  X_MOBILE_VERSION: v0.0.0-20261011034528-197770444867
 
 jobs:
   panel:
@@ -35,22 +36,31 @@ jobs:
         with: { gradle-version: "8.14.3" }
 
       # ---------- ядро Xray для приложения ----------
+      - name: Prepare Go module (one dependency graph for aar, tests and e2e client)
+        working-directory: android/xraycore
+        run: |
+          go mod tidy
+          go get -tool golang.org/x/mobile/cmd/gobind@$X_MOBILE_VERSION
+          go get -tool golang.org/x/mobile/cmd/gomobile@$X_MOBILE_VERSION
+      - name: Go tests (start/stop must not leak TUN reader)
+        working-directory: android/xraycore
+        run: |
+          go vet ./...
+          sudo -E env "PATH=$PATH" "GOCACHE=/tmp/gocache-root" "GOMODCACHE=$(go env GOMODCACHE)" go test -v -count=1 ./...
       - name: Cache xraycore.aar
         id: core
         uses: actions/cache/restore@v4
         with:
           path: android/app/libs/xraycore.aar
-          key: xraycore-${{ hashFiles('android/xraycore/go.mod', 'android/xraycore/*.go') }}-${{ env.NDK_VERSION }}
+          key: xraycore-${{ hashFiles('android/xraycore/go.mod', 'android/xraycore/*.go', '.github/workflows/build.yml') }}
       - name: Build xraycore.aar (gomobile)
         if: steps.core.outputs.cache-hit != 'true'
         working-directory: android/xraycore
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          go install golang.org/x/mobile/cmd/gomobile@latest
-          go install golang.org/x/mobile/cmd/gobind@latest
-          go mod tidy
-          go get -tool golang.org/x/mobile/cmd/gobind
+          go install golang.org/x/mobile/cmd/gomobile@$X_MOBILE_VERSION
+          go install golang.org/x/mobile/cmd/gobind@$X_MOBILE_VERSION
           gomobile init
           mkdir -p ../app/libs
           gomobile bind -v -target android/arm64,android/arm -androidapi 21 -javapkg com.voozduh.core \
@@ -65,7 +75,6 @@ jobs:
       - name: Build xray CLI from the same core (e2e client)
         working-directory: android/xraycore
         run: |
-          go mod tidy
           go build -trimpath -o /tmp/xray-client github.com/xtls/xray-core/main
           /tmp/xray-client version | head -1
 

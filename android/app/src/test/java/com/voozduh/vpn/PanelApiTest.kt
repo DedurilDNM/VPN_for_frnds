@@ -70,6 +70,18 @@ class PanelApiTest {
     }
 
     @Test
+    fun malformedResponseIsApiExceptionNotCrash() {
+        FakeHttp { _, _, _, _ -> 200 to """{"token":"x"}""" }.use { bad ->
+            try {
+                PanelApi("http://127.0.0.1:${bad.port}").login("a", "b")
+                fail()
+            } catch (e: ApiException) {
+                assertEquals(0, e.code)
+            }
+        }
+    }
+
+    @Test
     fun networkErrorIsCodeZero() {
         stop()
         try {

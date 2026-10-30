@@ -19,7 +19,12 @@ class VpnTileService : TileService() {
         } else if (VpnService.prepare(this) != null || Store(this).profile?.server == null) {
             openApp()
         } else {
-            XrayVpnService.start(this)
+            // Android 12+ может не дать запустить foreground-сервис из плитки — тогда открываем приложение
+            try {
+                XrayVpnService.start(this)
+            } catch (e: IllegalStateException) {
+                openApp()
+            }
         }
     }
 
