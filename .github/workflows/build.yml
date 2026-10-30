@@ -147,6 +147,10 @@ jobs:
         run: sudo /tmp/xray-client run -test -c /tmp/app-config.json
       - name: E2E tunnel (pinned server)
         run: ci/e2e.sh /tmp/xray/xray /tmp/xray-client
+      - name: E2E through real TUN (as on the phone) — DNS/UDP, TCP, 5 MB download
+        run: |
+          command -v dig >/dev/null || sudo apt-get install -y -qq dnsutils
+          sudo bash ci/e2e_tun.sh /tmp/xray-client
       - name: E2E tunnel (latest server, info only)
         continue-on-error: true
         run: |
