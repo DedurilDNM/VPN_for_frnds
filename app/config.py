@@ -21,6 +21,7 @@ class Settings:
     reality_dest: str = "www.microsoft.com:443"
     reality_sni: str = "www.microsoft.com"
     xray_bin: str = "xray"
+    xray_loglevel: str = "warning"
     xray_enabled: bool = True
     cookie_secure: bool = True
     sync_interval: int = 60
@@ -41,6 +42,7 @@ class Settings:
             reality_dest=e("REALITY_DEST", cls.reality_dest),
             reality_sni=e("REALITY_SNI", cls.reality_sni),
             xray_bin=e("XRAY_BIN", cls.xray_bin),
+            xray_loglevel=e("XRAY_LOGLEVEL", cls.xray_loglevel),
             xray_enabled=_bool(e("XRAY_ENABLED"), True),
             cookie_secure=_bool(e("COOKIE_SECURE"), True),
             sync_interval=int(e("SYNC_INTERVAL", "60")),

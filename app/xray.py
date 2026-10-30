@@ -49,7 +49,7 @@ class RealityKeys:
 def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
     clients = [{"id": u.uuid, "email": u.username, "flow": FLOW} for u in users if u.is_active()]
     return {
-        "log": {"loglevel": "warning"},
+        "log": {"loglevel": s.xray_loglevel},
         "inbounds": [{
             "tag": "vless-reality",
             "listen": "0.0.0.0",

@@ -9,6 +9,7 @@ env:
   SING_BOX_VERSION: v1.11.15
   GOMOBILE_VERSION: v0.1.4
   NDK_VERSION: 28.2.13676358
+  XRAY_PINNED: v25.3.6
 
 jobs:
   panel:
@@ -106,25 +107,18 @@ jobs:
           -PpanelUrl=${{ vars.PANEL_URL }}
 
       # ---------- e2e: конфиг приложения -> настоящий xray ----------
-      - name: E2E tunnel through xray
+      - name: sing-box check (TUN config as in app)
+        run: /tmp/sing-box-cli check -c /tmp/app-config.json
+      - name: E2E — xray latest
+        id: e2e_latest
+        continue-on-error: true
+        run: ci/e2e.sh /tmp/xray/xray
+      - name: E2E — xray pinned
         run: |
-          /tmp/sing-box-cli check -c /tmp/app-config.json
-          python ci/e2e_config.py /tmp/app-config.json /tmp/socks.json
-          /tmp/sing-box-cli run -c /tmp/socks.json > /tmp/sb.log 2>&1 &
-          sleep 3
-          curl -fsS --max-time 20 -x socks5h://127.0.0.1:2080 https://www.cloudflare.com/cdn-cgi/trace | tee /tmp/trace
-          grep -q '^ip=' /tmp/trace
-          kill %1; sleep 1
-          python ci/e2e_config.py /tmp/app-config.json /tmp/bad.json --break-uuid
-          /tmp/sing-box-cli run -c /tmp/bad.json > /tmp/sb-bad.log 2>&1 &
-          sleep 3
-          if curl -fsS --max-time 10 -x socks5h://127.0.0.1:2080 https://www.cloudflare.com/cdn-cgi/trace; then
-            echo "чужой UUID не должен проходить"; exit 1
-          fi
-          echo "E2E OK"
-      - name: Logs
-        if: always()
-        run: tail -50 /tmp/panel.log /tmp/sb.log /tmp/sb-bad.log 2>/dev/null || true
+          mkdir -p /tmp/xray-pinned
+          curl -fsSL -o /tmp/xp.zip "https://github.com/XTLS/Xray-core/releases/download/$XRAY_PINNED/Xray-linux-64.zip"
+          unzip -q /tmp/xp.zip -d /tmp/xray-pinned
+          ci/e2e.sh /tmp/xray-pinned/xray
 
       - name: Inspect APK
         run: |
