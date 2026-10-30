@@ -46,8 +46,33 @@ class RealityKeys:
         return keys
 
 
+def xhttp_path(keys: RealityKeys) -> str:
+    return f"/{keys.short_id}"
+
+
+def client_flow(s: Settings) -> str:
+    """Vision работает только поверх RAW/TCP."""
+    return FLOW if s.transport == "tcp" else ""
+
+
 def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
-    clients = [{"id": u.uuid, "email": u.username, "flow": FLOW} for u in users if u.is_active()]
+    flow = client_flow(s)
+    clients = [{"id": u.uuid, "email": u.username, **({"flow": flow} if flow else {})}
+               for u in users if u.is_active()]
+    stream = {
+        "network": s.transport,
+        "security": "reality",
+        "realitySettings": {
+            "show": False,
+            "dest": s.reality_dest,
+            "xver": 0,
+            "serverNames": [s.reality_sni],
+            "privateKey": keys.private_key,
+            "shortIds": [keys.short_id],
+        },
+    }
+    if s.transport == "xhttp":
+        stream["xhttpSettings"] = {"path": xhttp_path(keys), "mode": "auto"}
     return {
         "log": {"loglevel": s.xray_loglevel},
         "inbounds": [{
@@ -56,18 +81,7 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
             "port": s.vless_port,
             "protocol": "vless",
             "settings": {"clients": clients, "decryption": "none"},
-            "streamSettings": {
-                "network": "tcp",
-                "security": "reality",
-                "realitySettings": {
-                    "show": False,
-                    "dest": s.reality_dest,
-                    "xver": 0,
-                    "serverNames": [s.reality_sni],
-                    "privateKey": keys.private_key,
-                    "shortIds": [keys.short_id],
-                },
-            },
+            "streamSettings": stream,
             "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"]},
         }],
         "outbounds": [

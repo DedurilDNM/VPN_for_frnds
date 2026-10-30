@@ -33,6 +33,19 @@ class ConfigBuilderTest {
     }
 
     @Test
+    fun xhttpTransportWithoutVision() {
+        val x = server.copy(flow = "", network = "xhttp", path = "/abcd")
+        val proxy = JSONObject(ConfigBuilder.build(x)).getJSONArray("outbounds").getJSONObject(0)
+        val ss = proxy.getJSONObject("streamSettings")
+        assertEquals("xhttp", ss.getString("network"))
+        assertEquals("/abcd", ss.getJSONObject("xhttpSettings").getString("path"))
+        assertEquals("auto", ss.getJSONObject("xhttpSettings").getString("mode"))
+        val user = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+            .getJSONArray("users").getJSONObject(0)
+        assertTrue(!user.has("flow")) // Vision не поддерживается поверх XHTTP
+    }
+
+    @Test
     fun tunInboundAndRouting() {
         val c = JSONObject(ConfigBuilder.build(server))
         val tun = c.getJSONArray("inbounds").getJSONObject(0)

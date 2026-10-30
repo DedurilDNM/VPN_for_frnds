@@ -18,6 +18,7 @@ class ProfileTest {
         assertEquals("vasya", p.username)
         assertEquals(1767225600L, p.expiresAt)
         assertEquals("pk", p.server!!.publicKey)
+        assertEquals("tcp", p.server!!.network) // старый сервер без поля network
         assertEquals(p, Profile.fromJson(p.toJson())) // хранение в prefs
     }
 

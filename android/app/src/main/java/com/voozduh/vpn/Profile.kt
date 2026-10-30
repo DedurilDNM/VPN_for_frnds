@@ -11,11 +11,14 @@ data class Server(
     val publicKey: String,
     val shortId: String,
     val fingerprint: String,
+    val network: String = "tcp",   // "xhttp" | "tcp"
+    val path: String = "",         // путь xhttp
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("host", host).put("port", port).put("uuid", uuid).put("flow", flow)
         .put("sni", sni).put("public_key", publicKey).put("short_id", shortId)
         .put("fingerprint", fingerprint)
+        .put("network", network).put("path", path)
 
     companion object {
         fun fromJson(o: JSONObject) = Server(
@@ -27,6 +30,8 @@ data class Server(
             publicKey = o.getString("public_key"),
             shortId = o.optString("short_id", ""),
             fingerprint = o.optString("fingerprint", "chrome"),
+            network = o.optString("network", "tcp"),
+            path = o.optString("path", ""),
         )
     }
 }

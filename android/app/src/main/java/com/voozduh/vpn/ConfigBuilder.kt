@@ -3,7 +3,7 @@ package com.voozduh.vpn
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Конфиг Xray-core: TUN (fd от VpnService) -> VLESS+Reality+Vision. Локальные сети — напрямую. */
+/** Конфиг Xray-core: TUN (fd от VpnService) -> VLESS+Reality (XHTTP или TCP+Vision). Локальные сети — напрямую. */
 object ConfigBuilder {
     const val TUN_ADDRESS4 = "172.19.0.1"
     const val TUN_ADDRESS6 = "fdfe:dcba:9876::1"
@@ -29,16 +29,20 @@ object ConfigBuilder {
             .put("publicKey", s.publicKey)
             .put("shortId", s.shortId)
 
+        val user = JSONObject().put("id", s.uuid).put("encryption", "none")
+        if (s.flow.isNotEmpty()) user.put("flow", s.flow)
+        val stream = JSONObject()
+            .put("network", s.network).put("security", "reality").put("realitySettings", reality)
+        if (s.network == "xhttp") stream.put("xhttpSettings", JSONObject().put("path", s.path).put("mode", "auto"))
+
         val proxy = JSONObject()
             .put("tag", "proxy")
             .put("protocol", "vless")
             .put("settings", JSONObject().put("vnext", JSONArray().put(JSONObject()
                 .put("address", s.host)
                 .put("port", s.port)
-                .put("users", JSONArray().put(JSONObject()
-                    .put("id", s.uuid).put("encryption", "none").put("flow", s.flow))))))
-            .put("streamSettings", JSONObject()
-                .put("network", "tcp").put("security", "reality").put("realitySettings", reality))
+                .put("users", JSONArray().put(user)))))
+            .put("streamSettings", stream)
 
         val rules = JSONArray()
             .put(JSONObject().put("type", "field").put("ip", JSONArray(PRIVATE_NETS)).put("outboundTag", "direct"))

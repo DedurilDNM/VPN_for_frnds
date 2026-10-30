@@ -89,8 +89,10 @@ def test_build_config_only_active(tmp_path, settings):
     inb = cfg["inbounds"][0]
     assert inb["port"] == 443 and inb["protocol"] == "vless"
     assert [x["id"] for x in inb["settings"]["clients"]] == [a.uuid]
-    assert inb["settings"]["clients"][0]["flow"] == "xtls-rprx-vision"
-    rs = inb["streamSettings"]["realitySettings"]
+    assert "flow" not in inb["settings"]["clients"][0]  # Vision только для RAW/TCP
+    ss = inb["streamSettings"]
+    assert ss["network"] == "xhttp" and ss["xhttpSettings"] == {"path": f"/{keys.short_id}", "mode": "auto"}
+    rs = ss["realitySettings"]
     assert rs["privateKey"] == keys.private_key and rs["shortIds"] == [keys.short_id]
     assert rs["serverNames"] == [settings.reality_sni]
 
@@ -104,9 +106,9 @@ def test_vless_link_and_sub(tmp_path, settings):
     assert p.scheme == "vless" and p.username == u.uuid
     assert p.hostname == "1.2.3.4" and p.port == 443
     q = {k: v[0] for k, v in parse_qs(p.query).items()}
-    assert q == {"encryption": "none", "flow": "xtls-rprx-vision", "security": "reality",
-                 "sni": settings.reality_sni, "fp": "chrome", "pbk": keys.public_key,
-                 "sid": keys.short_id, "type": "tcp"}
+    assert q == {"encryption": "none", "security": "reality", "sni": settings.reality_sni,
+                 "fp": "chrome", "pbk": keys.public_key, "sid": keys.short_id,
+                 "type": "xhttp", "path": f"/{keys.short_id}", "mode": "auto"}
     assert base64.b64decode(sub_body(u, settings, keys)).decode() == link
     h = sub_headers(u, settings)
     assert f"expire={u.expires_at}" in h["subscription-userinfo"]
@@ -131,3 +133,15 @@ def test_routing_blocks_private_targets_given_as_domain(tmp_path, settings):
     cfg = build_config([], settings, RealityKeys.generate())
     assert cfg["routing"]["domainStrategy"] == "IPIfNonMatch"
     assert {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"} in cfg["routing"]["rules"]
+
+
+def test_tcp_vision_transport_still_supported(tmp_path, settings):
+    settings.transport = "tcp"
+    db = DB(tmp_path / "t.db")
+    u = db.create_user("tcpuser", "pass123")
+    keys = RealityKeys.generate()
+    inb = build_config(db.list(), settings, keys)["inbounds"][0]
+    assert inb["streamSettings"]["network"] == "tcp" and "xhttpSettings" not in inb["streamSettings"]
+    assert inb["settings"]["clients"][0]["flow"] == "xtls-rprx-vision"
+    q = {k: v[0] for k, v in parse_qs(urlsplit(vless_link(u, settings, keys)).query).items()}
+    assert q["type"] == "tcp" and q["flow"] == "xtls-rprx-vision" and "path" not in q

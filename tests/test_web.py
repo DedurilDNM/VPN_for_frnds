@@ -163,9 +163,10 @@ def test_api_login_and_profile(admin, client, app):
     p = body["profile"]
     assert p["active"] and p["expires_at"] == u.expires_at
     keys = app.state.keys
-    assert p["server"] == {"host": "1.2.3.4", "port": 443, "uuid": u.uuid, "flow": "xtls-rprx-vision",
+    assert p["server"] == {"host": "1.2.3.4", "port": 443, "uuid": u.uuid, "flow": "",
                            "sni": "www.microsoft.com", "public_key": keys.public_key,
-                           "short_id": keys.short_id, "fingerprint": "chrome"}
+                           "short_id": keys.short_id, "fingerprint": "chrome",
+                           "network": "xhttp", "path": f"/{keys.short_id}"}
     h = {"authorization": f"Bearer {u.sub_token}"}
     assert client.get("/api/profile", headers=h).json() == p
 

@@ -4,14 +4,18 @@ from urllib.parse import quote, urlencode
 
 from .config import Settings
 from .db import User
-from .xray import FLOW, RealityKeys
+from .xray import RealityKeys, client_flow, xhttp_path
 
 
 def vless_link(u: User, s: Settings, keys: RealityKeys) -> str:
-    q = urlencode({
-        "encryption": "none", "flow": FLOW, "security": "reality", "sni": s.reality_sni,
-        "fp": "chrome", "pbk": keys.public_key, "sid": keys.short_id, "type": "tcp",
-    })
+    params = {"encryption": "none"}
+    if client_flow(s):
+        params["flow"] = client_flow(s)
+    params.update({"security": "reality", "sni": s.reality_sni, "fp": "chrome",
+                   "pbk": keys.public_key, "sid": keys.short_id, "type": s.transport})
+    if s.transport == "xhttp":
+        params.update({"path": xhttp_path(keys), "mode": "auto"})
+    q = urlencode(params)
     return f"vless://{u.uuid}@{s.server_addr}:{s.vless_port}?{q}#{quote(s.title)}"
 
 
@@ -52,9 +56,10 @@ def profile(u: User, s: Settings, keys: RealityKeys) -> dict:
     p = {"username": u.username, "expires_at": u.expires_at, "active": u.is_active(), "server": None}
     if p["active"]:
         p["server"] = {
-            "host": s.server_addr, "port": s.vless_port, "uuid": u.uuid, "flow": FLOW,
+            "host": s.server_addr, "port": s.vless_port, "uuid": u.uuid, "flow": client_flow(s),
             "sni": s.reality_sni, "public_key": keys.public_key, "short_id": keys.short_id,
-            "fingerprint": "chrome",
+            "fingerprint": "chrome", "network": s.transport,
+            "path": xhttp_path(keys) if s.transport == "xhttp" else "",
         }
     return p
 
