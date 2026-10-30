@@ -12,6 +12,7 @@ services:
     network_mode: host        # :80 (ACME) и :8443 (HTTPS панели)
     environment:
       - PANEL_DOMAIN=${PANEL_DOMAIN}
+      - PANEL_IP=${PANEL_IP:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
