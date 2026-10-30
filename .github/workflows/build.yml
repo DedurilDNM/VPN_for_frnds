@@ -40,7 +40,7 @@ jobs:
         run: git clone --depth 1 -b "$SING_BOX_VERSION" https://github.com/SagerNet/sing-box /tmp/sing-box
       - name: Cache libbox
         id: libbox
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: android/app/libs/libbox.aar
           key: libbox-${{ env.SING_BOX_VERSION }}-${{ env.GOMOBILE_VERSION }}-${{ env.NDK_VERSION }}-gvisor-utls
@@ -58,6 +58,12 @@ jobs:
             -tags with_gvisor,with_utls ./experimental/libbox
           mkdir -p "$GITHUB_WORKSPACE/android/app/libs"
           cp libbox.aar "$GITHUB_WORKSPACE/android/app/libs/"
+      - name: Save libbox cache
+        if: steps.libbox.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: android/app/libs/libbox.aar
+          key: ${{ steps.libbox.outputs.cache-primary-key }}
       - name: Build sing-box CLI (for e2e)
         working-directory: /tmp/sing-box
         run: go build -trimpath -tags with_gvisor,with_utls -o /tmp/sing-box-cli ./cmd/sing-box
@@ -113,18 +119,9 @@ jobs:
         id: e2e_latest
         continue-on-error: true
         run: ci/e2e.sh /tmp/xray/xray
-      - name: Diagnostics — xray latest
+      - name: Diagnostics — sing-box versions x dests
         continue-on-error: true
-        run: ci/diag.sh /tmp/xray/xray
-      - name: E2E — xray pinned
-        run: |
-          mkdir -p /tmp/xray-pinned
-          curl -fsSL -o /tmp/xp.zip "https://github.com/XTLS/Xray-core/releases/download/$XRAY_PINNED/Xray-linux-64.zip"
-          unzip -q /tmp/xp.zip -d /tmp/xray-pinned
-          ci/e2e.sh /tmp/xray-pinned/xray || true
-          ci/diag.sh /tmp/xray-pinned/xray
-          exit 1  # диагностический прогон
-
+        run: ci/diag2.sh /tmp/xray/xray
       - name: Inspect APK
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk)
