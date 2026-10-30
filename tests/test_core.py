@@ -107,7 +107,7 @@ def test_vless_link_and_sub(tmp_path, settings):
     assert p.hostname == "1.2.3.4" and p.port == 443
     q = {k: v[0] for k, v in parse_qs(p.query).items()}
     assert q == {"encryption": "none", "security": "reality", "sni": settings.reality_sni,
-                 "fp": "chrome", "pbk": keys.public_key, "sid": keys.short_id,
+                 "fp": "firefox", "pbk": keys.public_key, "sid": keys.short_id,
                  "type": "xhttp", "path": f"/{keys.short_id}", "mode": "auto"}
     assert base64.b64decode(sub_body(u, settings, keys)).decode() == link
     h = sub_headers(u, settings)

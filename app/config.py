@@ -21,8 +21,9 @@ class Settings:
     # xhttp — трафик внутри одного HTTP/2-соединения (DPI в РФ режет поток новых TCP+Vision соединений);
     # tcp — классический VLESS+Vision
     transport: str = "xhttp"
-    # uTLS-отпечаток клиента Reality (на Android с chrome бывает «подключено, но нет трафика»)
-    fingerprint: str = "chrome"
+    # uTLS-отпечаток клиента Reality. firefox: с chrome на Android «подключено, но нет трафика»
+    # (проверено на телефоне; amnezia-client#2704). Сервер Xray >= 26.9.8 принимает chrome/firefox/safari.
+    fingerprint: str = "firefox"
     reality_dest: str = "www.microsoft.com:443"
     reality_sni: str = "www.microsoft.com"
     xray_bin: str = "xray"
