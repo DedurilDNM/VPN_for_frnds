@@ -1,16 +1,14 @@
 package com.voozduh.vpn
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 
 class PanelApiTest {
-    private lateinit var http: HttpServer
+    private lateinit var http: FakeHttp
     private lateinit var base: String
     private var lastAuth: String? = null
     private var lastBody: String? = null
@@ -20,28 +18,25 @@ class PanelApiTest {
 
     @Before
     fun start() {
-        http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        http.createContext("/api/login") { ex ->
-            lastBody = ex.requestBody.readBytes().decodeToString()
-            val ok = lastBody!!.contains("\"password\":\"right\"")
-            val body = if (ok) """{"token":"TOK","profile":$profile}""" else """{"error":"Неверный логин или пароль"}"""
-            val bytes = body.toByteArray()
-            ex.sendResponseHeaders(if (ok) 200 else 401, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
+        http = FakeHttp { method, path, headers, body ->
+            when (path) {
+                "/api/login" -> {
+                    lastBody = body
+                    if (body.contains("\"password\":\"right\"")) 200 to """{"token":"TOK","profile":$profile}"""
+                    else 401 to """{"error":"Неверный логин или пароль"}"""
+                }
+                "/api/profile" -> {
+                    lastAuth = headers["authorization"]
+                    if (lastAuth == "Bearer TOK") 200 to profile else 401 to """{"error":"Сессия недействительна"}"""
+                }
+                else -> 404 to "{}"
+            }
         }
-        http.createContext("/api/profile") { ex ->
-            lastAuth = ex.requestHeaders.getFirst("Authorization")
-            val ok = lastAuth == "Bearer TOK"
-            val bytes = (if (ok) profile else """{"error":"Сессия недействительна"}""").toByteArray()
-            ex.sendResponseHeaders(if (ok) 200 else 401, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
-        }
-        http.start()
-        base = "http://127.0.0.1:${http.address.port}"
+        base = "http://127.0.0.1:${http.port}"
     }
 
     @After
-    fun stop() = http.stop(0)
+    fun stop() = http.close()
 
     @Test
     fun loginOk() {
