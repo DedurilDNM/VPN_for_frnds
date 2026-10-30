@@ -74,7 +74,7 @@ def test_user_flow(admin, client, app):
     page = client.get("/").text
     u = app.state.db.by_username("petya")
     assert "доступ активен" in page and f"https://vpn.test/sub/{u.sub_token}" in page
-    assert "hiddify://import/" in page
+    assert "happ://add/" in page and "hiddify://" not in page
     qr = client.get("/qr.svg")
     assert qr.status_code == 200 and qr.text.startswith("<svg") and 'xmlns="http://www.w3.org/2000/svg"' in qr.text
     sub = client.get(f"/sub/{u.sub_token}")

@@ -35,13 +35,11 @@ def sub_headers(u: User, s: Settings) -> dict[str, str]:
 
 
 def deep_links(u: User, s: Settings) -> dict[str, str]:
+    # Только клиенты на ядре Xray: sing-box (Hiddify, Streisand) не проходит Reality у Xray >= 26.9.8
     url = sub_url(u, s)
-    name = quote(s.title)
     return {
-        "Hiddify": f"hiddify://import/{url}#{name}",
         "Happ": f"happ://add/{url}",
         "v2RayTun": f"v2raytun://import/{url}",
-        "Streisand": f"streisand://import/{url}#{name}",
     }
 
 

@@ -111,4 +111,7 @@ def test_vless_link_and_sub(tmp_path, settings):
     h = sub_headers(u, settings)
     assert f"expire={u.expires_at}" in h["subscription-userinfo"]
     d = deep_links(u, settings)
-    assert d["Hiddify"].startswith(f"hiddify://import/https://vpn.test/sub/{u.sub_token}")
+    assert list(d)[0] == "Happ"  # основной клиент: ядро Xray
+    assert d["Happ"] == f"happ://add/https://vpn.test/sub/{u.sub_token}"
+    # клиенты на sing-box не проходят Reality у Xray >= 26.9.8 (нет X25519MLKEM768) — не предлагаем
+    assert not {"Hiddify", "Streisand"} & set(d)
