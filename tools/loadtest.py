@@ -62,24 +62,24 @@ def client_config(s: dict, server_override: str | None) -> dict:
     }
 
 
-def curl(url: str, max_time: float) -> tuple[int, float, float]:
-    """-> (байт, секунд всего, секунд до первого байта)"""
+def curl(url: str, max_time: float) -> tuple[int, float, float, int]:
+    """-> (байт, секунд всего, секунд до первого байта, HTTP-код; 0 — не ответил)"""
     out = subprocess.run(
         ["curl", "-s", "-o", "/dev/null", "-x", f"socks5h://{SOCKS}", "-m", str(max_time),
-         "-w", "%{size_download} %{time_total} %{time_starttransfer}", url],
+         "-w", "%{size_download} %{time_total} %{time_starttransfer} %{http_code}", url],
         capture_output=True, text=True)
     try:
-        size, total, ttfb = out.stdout.split()
-        return int(size), float(total), float(ttfb)
+        size, total, ttfb, code = out.stdout.split()
+        return int(size), float(total), float(ttfb), int(code)
     except ValueError:
-        return 0, max_time, max_time
+        return 0, max_time, max_time, 0
 
 
 def run_step(n: int, url: str, seconds: float, probe: str) -> dict:
     with ThreadPoolExecutor(n + 1) as pool:
         downloads = [pool.submit(curl, url, seconds) for _ in range(n)]
         time.sleep(min(3, seconds / 3))  # латентность меряем, когда загрузки уже идут
-        lat = [curl(probe, 10)[2] for _ in range(5)]
+        lat = [r[2] if r[3] else 10.0 for r in (curl(probe, 10) for _ in range(5))]
         res = [f.result() for f in downloads]
     total_bytes = sum(r[0] for r in res)
     wall = max(r[1] for r in res) or seconds
@@ -114,7 +114,7 @@ def main() -> None:
     xray = subprocess.Popen([a.xray, "run", "-c", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         time.sleep(2)
-        if curl(a.probe, 15)[0] == 0 and curl(a.probe, 15)[1] >= 15:
+        if not any(curl(a.probe, 15)[3] for _ in range(3)):
             sys.exit("Туннель не поднялся: проверь логин/пароль и --server")
         print(f"{'польз.':>6} {'всего Мбит/с':>13} {'на 1 мин/мед':>14} {'отклик мед/макс мс':>20} {'ошибок':>7}")
         rows = []
