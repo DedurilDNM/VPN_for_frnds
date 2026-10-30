@@ -15,11 +15,11 @@ class VpnTileService : TileService() {
 
     override fun onClick() {
         if (VpnState.isActive) {
-            BoxVpnService.stop(this)
+            XrayVpnService.stop(this)
         } else if (VpnService.prepare(this) != null || Store(this).profile?.server == null) {
             openApp()
         } else {
-            BoxVpnService.start(this)
+            XrayVpnService.start(this)
         }
     }
 

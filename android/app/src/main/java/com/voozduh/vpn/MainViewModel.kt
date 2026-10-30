@@ -72,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        BoxVpnService.stop(getApplication())
+        XrayVpnService.stop(getApplication())
         store.logout()
         profile = null
     }

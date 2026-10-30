@@ -6,10 +6,9 @@ on:
   workflow_dispatch:
 
 env:
-  SING_BOX_VERSION: v1.11.15
-  GOMOBILE_VERSION: v0.1.4
+  # Сервер (Dockerfile) и ядро приложения (android/xraycore/go.mod) проверяются вместе в e2e
+  XRAY_SERVER_VERSION: v26.10.29
   NDK_VERSION: 28.2.13676358
-  XRAY_PINNED: v25.3.6
 
 jobs:
   panel:
@@ -29,50 +28,52 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: actions/setup-go@v5
-        with: { go-version: "~1.24", cache: false }
+        with: { go-version: "1.26", cache: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
 
-      # ---------- ядро sing-box ----------
-      - name: Checkout sing-box
-        run: git clone --depth 1 -b "$SING_BOX_VERSION" https://github.com/SagerNet/sing-box /tmp/sing-box
-      - name: Cache libbox
-        id: libbox
+      # ---------- ядро Xray для приложения ----------
+      - name: Cache xraycore.aar
+        id: core
         uses: actions/cache/restore@v4
         with:
-          path: android/app/libs/libbox.aar
-          key: libbox-${{ env.SING_BOX_VERSION }}-${{ env.GOMOBILE_VERSION }}-${{ env.NDK_VERSION }}-gvisor-utls
-      - name: Build libbox.aar
-        if: steps.libbox.outputs.cache-hit != 'true'
-        working-directory: /tmp/sing-box
+          path: android/app/libs/xraycore.aar
+          key: xraycore-${{ hashFiles('android/xraycore/go.mod', 'android/xraycore/*.go') }}-${{ env.NDK_VERSION }}
+      - name: Build xraycore.aar (gomobile)
+        if: steps.core.outputs.cache-hit != 'true'
+        working-directory: android/xraycore
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          go install github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION
-          go install github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION
-          gomobile bind -v -target android/arm64,android/arm -androidapi 21 \
-            -javapkg=io.nekohasekai -libname=box -trimpath -buildvcs=false \
-            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SING_BOX_VERSION#v} -s -w -buildid=" \
-            -tags with_gvisor,with_utls ./experimental/libbox
-          mkdir -p "$GITHUB_WORKSPACE/android/app/libs"
-          cp libbox.aar "$GITHUB_WORKSPACE/android/app/libs/"
-      - name: Save libbox cache
-        if: steps.libbox.outputs.cache-hit != 'true'
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          go get golang.org/x/mobile/bind
+          go mod tidy
+          gomobile init
+          mkdir -p ../app/libs
+          gomobile bind -v -target android/arm64,android/arm -androidapi 21 -javapkg com.voozduh.core \
+            -trimpath -ldflags "-s -w -buildid=" -o ../app/libs/xraycore.aar .
+          ls -la ../app/libs
+      - name: Save xraycore cache
+        if: steps.core.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: android/app/libs/libbox.aar
-          key: ${{ steps.libbox.outputs.cache-primary-key }}
-      - name: Build sing-box CLI (for e2e)
-        working-directory: /tmp/sing-box
-        run: go build -trimpath -tags with_gvisor,with_utls -o /tmp/sing-box-cli ./cmd/sing-box
+          path: android/app/libs/xraycore.aar
+          key: ${{ steps.core.outputs.cache-primary-key }}
+      - name: Build xray CLI from the same core (e2e client)
+        working-directory: android/xraycore
+        run: |
+          go mod tidy
+          go build -trimpath -o /tmp/xray-client github.com/xtls/xray-core/main
+          /tmp/xray-client version | head -1
 
-      # ---------- живая панель + xray ----------
+      # ---------- живая панель + xray-сервер ----------
       - name: Start panel with real xray
         run: |
-          curl -fsSL -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
-          mkdir -p /tmp/xray && unzip -q /tmp/xray.zip -d /tmp/xray && /tmp/xray/xray version
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/$XRAY_SERVER_VERSION/Xray-linux-64.zip"
+          mkdir -p /tmp/xray && unzip -q /tmp/xray.zip -d /tmp/xray && /tmp/xray/xray version | head -1
           pip install -r requirements.txt
           mkdir -p /tmp/panel
           ADMIN_PASSWORD=ci-admin-pass ADMIN_PATH=admin COOKIE_SECURE=false SERVER_ADDR=127.0.0.1 \
@@ -84,7 +85,7 @@ jobs:
           curl -fs -b /tmp/cj -o /dev/null -d "username=ci-user&password=ci-pass-123&days=1" localhost:8000/admin/users
           curl -fs -H 'content-type: application/json' -d '{"username":"ci-user","password":"ci-pass-123"}' \
             localhost:8000/api/login | python -c "import json,sys; json.dump(json.load(sys.stdin)['profile'], open('/tmp/profile.json','w'))"
-          cat /tmp/profile.json; echo; cat /tmp/panel/xray.json | head -40
+          cat /tmp/profile.json
 
       # ---------- приложение ----------
       - name: Signing key
@@ -112,21 +113,24 @@ jobs:
           -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
           -PpanelUrl=${{ vars.PANEL_URL }}
 
-      # ---------- e2e: конфиг приложения -> настоящий xray ----------
-      - name: sing-box check (TUN config as in app)
-        run: /tmp/sing-box-cli check -c /tmp/app-config.json
-      - name: E2E — xray latest
-        id: e2e_latest
+      # ---------- e2e: конфиг приложения + ядро приложения -> настоящий xray-сервер ----------
+      - name: App config is valid for Xray (with TUN)
+        run: sudo /tmp/xray-client run -test -c /tmp/app-config.json
+      - name: E2E tunnel (pinned server)
+        run: ci/e2e.sh /tmp/xray/xray /tmp/xray-client
+      - name: E2E tunnel (latest server, info only)
         continue-on-error: true
-        run: ci/e2e.sh /tmp/xray/xray
-      - name: Diagnostics — sing-box versions x dests
-        continue-on-error: true
-        run: ci/diag2.sh /tmp/xray/xray
+        run: |
+          mkdir -p /tmp/xray-latest
+          curl -fsSL -o /tmp/xl.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          unzip -q -o /tmp/xl.zip -d /tmp/xray-latest
+          ci/e2e.sh /tmp/xray-latest/xray /tmp/xray-client
+
       - name: Inspect APK
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk)
           ls -la "$APK"
-          unzip -l "$APK" | grep -E "libbox|libgojni|classes.dex" || true
+          unzip -l "$APK" | grep -E "\.so$|classes.dex" || true
           cp "$APK" VOOZDUH-VPN.apk
       - uses: actions/upload-artifact@v4
         with:

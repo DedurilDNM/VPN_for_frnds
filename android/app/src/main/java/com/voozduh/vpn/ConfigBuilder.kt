@@ -3,55 +3,56 @@ package com.voozduh.vpn
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Конфиг sing-box 1.11: TUN -> VLESS+Reality, DNS через туннель, локальные сети напрямую. */
+/** Конфиг Xray-core: TUN (fd от VpnService) -> VLESS+Reality+Vision. Локальные сети — напрямую. */
 object ConfigBuilder {
-    const val TUN_ADDRESS4 = "172.19.0.1/30"
-    const val TUN_ADDRESS6 = "fdfe:dcba:9876::1/126"
+    const val TUN_ADDRESS4 = "172.19.0.1"
+    const val TUN_ADDRESS6 = "fdfe:dcba:9876::1"
+    const val DNS = "1.1.1.1"
+    const val MTU = 1500
+    val PRIVATE_NETS = listOf(
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
+        "169.254.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10", "::1/128",
+    )
 
     fun build(s: Server): String {
-        val dns = JSONObject()
-            .put("servers", JSONArray()
-                .put(JSONObject().put("tag", "remote").put("address", "tls://1.1.1.1").put("detour", "proxy"))
-                .put(JSONObject().put("tag", "local").put("address", "local").put("detour", "direct")))
-            .put("rules", JSONArray()
-                .put(JSONObject().put("outbound", "any").put("server", "local")))
-            .put("final", "remote")
-            .put("strategy", "prefer_ipv4")
-
         val tun = JSONObject()
-            .put("type", "tun").put("tag", "tun-in")
-            .put("address", JSONArray().put(TUN_ADDRESS4).put(TUN_ADDRESS6))
-            .put("mtu", 9000)
-            .put("auto_route", true)
-            .put("strict_route", true)
-            .put("stack", "gvisor")
+            .put("tag", "tun-in")
+            .put("port", 0)
+            .put("protocol", "tun")
+            .put("settings", JSONObject().put("name", "xray0").put("MTU", MTU))
+            .put("sniffing", JSONObject().put("enabled", true)
+                .put("destOverride", JSONArray().put("http").put("tls").put("quic")))
 
-        val tls = JSONObject()
-            .put("enabled", true)
-            .put("server_name", s.sni)
-            .put("utls", JSONObject().put("enabled", true).put("fingerprint", s.fingerprint))
-            .put("reality", JSONObject().put("enabled", true).put("public_key", s.publicKey).put("short_id", s.shortId))
+        val reality = JSONObject()
+            .put("serverName", s.sni)
+            .put("fingerprint", s.fingerprint)
+            .put("publicKey", s.publicKey)
+            .put("shortId", s.shortId)
 
         val proxy = JSONObject()
-            .put("type", "vless").put("tag", "proxy")
-            .put("server", s.host).put("server_port", s.port)
-            .put("uuid", s.uuid).put("flow", s.flow)
-            .put("tls", tls)
+            .put("tag", "proxy")
+            .put("protocol", "vless")
+            .put("settings", JSONObject().put("vnext", JSONArray().put(JSONObject()
+                .put("address", s.host)
+                .put("port", s.port)
+                .put("users", JSONArray().put(JSONObject()
+                    .put("id", s.uuid).put("encryption", "none").put("flow", s.flow))))))
+            .put("streamSettings", JSONObject()
+                .put("network", "tcp").put("security", "reality").put("realitySettings", reality))
 
-        val route = JSONObject()
-            .put("rules", JSONArray()
-                .put(JSONObject().put("action", "sniff"))
-                .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
-                .put(JSONObject().put("ip_is_private", true).put("outbound", "direct")))
-            .put("final", "proxy")
-            .put("auto_detect_interface", true)
+        val rules = JSONArray()
+            .put(JSONObject().put("type", "field").put("ip", JSONArray(PRIVATE_NETS)).put("outboundTag", "direct"))
+            // QUIC через Vision не идёт — блок заставляет приложения перейти на TCP
+            .put(JSONObject().put("type", "field").put("network", "udp").put("port", "443").put("outboundTag", "block"))
 
         return JSONObject()
-            .put("log", JSONObject().put("level", "warn"))
-            .put("dns", dns)
+            .put("log", JSONObject().put("loglevel", "warning"))
             .put("inbounds", JSONArray().put(tun))
-            .put("outbounds", JSONArray().put(proxy).put(JSONObject().put("type", "direct").put("tag", "direct")))
-            .put("route", route)
+            .put("outbounds", JSONArray()
+                .put(proxy)
+                .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+                .put(JSONObject().put("tag", "block").put("protocol", "blackhole")))
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .toString()
     }
 }

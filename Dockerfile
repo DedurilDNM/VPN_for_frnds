@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
-# XRAY_VERSION: "latest" или тег, например v25.10.15
-ARG XRAY_VERSION=latest
+# XRAY_VERSION: тег релиза Xray (проверен в CI вместе с ядром приложения) или "latest"
+ARG XRAY_VERSION=v26.10.29
 RUN set -eux; \
     apt-get update; apt-get install -y --no-install-recommends curl unzip ca-certificates; \
     case "$(dpkg --print-architecture)" in amd64) A=64;; arm64) A=arm64-v8a;; *) echo "unsupported arch"; exit 1;; esac; \

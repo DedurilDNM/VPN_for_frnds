@@ -11,39 +11,39 @@ class ConfigBuilderTest {
         "www.microsoft.com", "PUBKEY", "abcd", "chrome")
 
     @Test
-    fun outboundIsVlessReality() {
+    fun outboundIsVlessRealityVision() {
         val c = JSONObject(ConfigBuilder.build(server))
         val proxy = c.getJSONArray("outbounds").getJSONObject(0)
-        assertEquals("vless", proxy.getString("type"))
         assertEquals("proxy", proxy.getString("tag"))
-        assertEquals("1.2.3.4", proxy.getString("server"))
-        assertEquals(443, proxy.getInt("server_port"))
-        assertEquals(server.uuid, proxy.getString("uuid"))
-        assertEquals("xtls-rprx-vision", proxy.getString("flow"))
-        val tls = proxy.getJSONObject("tls")
-        assertTrue(tls.getBoolean("enabled"))
-        assertEquals("www.microsoft.com", tls.getString("server_name"))
-        assertEquals("chrome", tls.getJSONObject("utls").getString("fingerprint"))
-        val reality = tls.getJSONObject("reality")
-        assertEquals("PUBKEY", reality.getString("public_key"))
-        assertEquals("abcd", reality.getString("short_id"))
+        assertEquals("vless", proxy.getString("protocol"))
+        val vnext = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+        assertEquals("1.2.3.4", vnext.getString("address"))
+        assertEquals(443, vnext.getInt("port"))
+        val user = vnext.getJSONArray("users").getJSONObject(0)
+        assertEquals(server.uuid, user.getString("id"))
+        assertEquals("xtls-rprx-vision", user.getString("flow"))
+        assertEquals("none", user.getString("encryption"))
+        val ss = proxy.getJSONObject("streamSettings")
+        assertEquals("reality", ss.getString("security"))
+        val r = ss.getJSONObject("realitySettings")
+        assertEquals("www.microsoft.com", r.getString("serverName"))
+        assertEquals("PUBKEY", r.getString("publicKey"))
+        assertEquals("abcd", r.getString("shortId"))
+        assertEquals("chrome", r.getString("fingerprint"))
     }
 
     @Test
-    fun tunCapturesAllTrafficAndDns() {
+    fun tunInboundAndRouting() {
         val c = JSONObject(ConfigBuilder.build(server))
         val tun = c.getJSONArray("inbounds").getJSONObject(0)
-        assertEquals("tun", tun.getString("type"))
-        assertTrue(tun.getBoolean("auto_route"))
-        assertEquals(2, tun.getJSONArray("address").length()) // v4 + v6, чтобы IPv6 не утекал мимо VPN
-        val route = c.getJSONObject("route")
-        assertEquals("proxy", route.getString("final"))
-        assertTrue(route.getBoolean("auto_detect_interface"))
-        val actions = (0 until route.getJSONArray("rules").length()).map {
-            route.getJSONArray("rules").getJSONObject(it).optString("action")
-        }
-        assertTrue("sniff" in actions && "hijack-dns" in actions)
-        assertEquals("remote", c.getJSONObject("dns").getString("final"))
+        assertEquals("tun", tun.getString("protocol"))
+        assertEquals(ConfigBuilder.MTU, tun.getJSONObject("settings").getInt("MTU"))
+        assertTrue(tun.getJSONObject("sniffing").getBoolean("enabled"))
+        val rules = c.getJSONObject("routing").getJSONArray("rules")
+        assertEquals("direct", rules.getJSONObject(0).getString("outboundTag"))
+        assertEquals("block", rules.getJSONObject(1).getString("outboundTag")) // QUIC -> TCP
+        // первый outbound — дефолтный: всё, что не попало в правила, идёт в прокси
+        assertEquals("proxy", c.getJSONArray("outbounds").getJSONObject(0).getString("tag"))
     }
 
     /** CI e2e: E2E_PROFILE=<json профиля из /api/profile> -> пишет конфиг в E2E_CONFIG_OUT. */

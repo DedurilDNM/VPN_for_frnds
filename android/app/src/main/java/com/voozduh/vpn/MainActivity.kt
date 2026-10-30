@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == RESULT_OK) BoxVpnService.start(this)
+        if (it.resultCode == RESULT_OK) XrayVpnService.start(this)
         else VpnState.set(VpnStatus.Failed(getString(R.string.err_vpn_permission)))
     }
 
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
     private fun toggle() {
         if (VpnState.isActive) {
-            BoxVpnService.stop(this)
+            XrayVpnService.stop(this)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -84,6 +84,6 @@ class MainActivity : ComponentActivity() {
 
     private fun connect() {
         val request = VpnService.prepare(this)
-        if (request != null) vpnPermission.launch(request) else BoxVpnService.start(this)
+        if (request != null) vpnPermission.launch(request) else XrayVpnService.start(this)
     }
 }
