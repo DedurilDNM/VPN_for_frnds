@@ -2,9 +2,12 @@
 
 ## Решения
 - **Только Android.** iOS требует Apple Developer $99/год — вне бюджета.
-- **Ядро — sing-box 1.11.15 (libbox через gomobile).** Поддерживает VLESS+Reality+Vision и TUN по fd из
-  `VpnService`; стабильный простой API `NewService(config, platform)` (1.12+ сильно усложнился).
-  Теги: `with_gvisor,with_utls` (минимум для Reality + TUN-стека).
+- **Ядро — Xray-core** (своя gomobile-обёртка `android/xraycore`: `Start(config, tunFd)` / `Stop()`),
+  TUN-вход Xray получает fd из `VpnService`. Приложение исключено из туннеля (`addDisallowedApplication`) — без петли.
+- Почему не sing-box: актуальный Xray-сервер (reality от 10.2026) отвергает ClientHello без
+  X25519MLKEM768 (как у настоящего Chrome). Проверено в CI: sing-box 1.11–1.14 не проходят, Xray-клиент — проходит.
+- Версии сервера и ядра приложения закреплены и проверяются вместе в CI e2e
+  (`Dockerfile: XRAY_VERSION`, `android/xraycore/go.mod`).
 - **UI — Kotlin + Jetpack Compose**, тёмная «воздушная» тема, одна большая кнопка.
 - **Распространение — APK через панель**: админ загружает APK в админке, друг качает из кабинета.
   Подпись — свой keystore (хранить у владельца, нужен для обновлений).
@@ -16,7 +19,7 @@
        ▼                                    ▼
   хранится локально              GET {panel}/api/profile (Bearer token) — обновление при старте
        │
- [ПОДКЛЮЧИТЬ] ─► VpnService ─► libbox(config: tun-inbound + vless-reality outbound)
+ [ПОДКЛЮЧИТЬ] ─► VpnService(fd) ─► Xray-core (tun inbound -> vless+reality outbound)
 ```
 - Адрес сервера: по умолчанию вшит при сборке (`PANEL_URL`), можно изменить на экране входа.
 - Быстрый вход из кабинета: кнопка «Открыть в VOOZDUH» → `voozduh://import?server=..&token=..`.
@@ -33,7 +36,7 @@
 
 ## Этапы
 1. API панели + загрузка/раздача APK + кнопки в кабинете (pytest).
-2. Тулчейн: Android SDK/NDK, gomobile, сборка `libbox.aar` (arm64-v8a, armeabi-v7a).
-3. Приложение: конфиг-билдер (unit-тесты), API-клиент (тесты на MockWebServer-less фейке), VpnService, UI.
-4. Сборка подписанного APK, проверка `apkanalyzer`, скриншоты UI (Robolectric/Paparazzi — если влезет).
-5. `android/build.sh` для пересборки + README.
+2. Сборка ядра `xraycore.aar` (gomobile, arm64-v8a + armeabi-v7a) — в GitHub Actions.
+3. Приложение: ConfigBuilder, API-клиент, VpnService, UI (Compose), плитка в шторке. Unit-тесты.
+4. CI: контракт с живой панелью; e2e — конфиг приложения + то же ядро -> настоящий Xray-сервер
+   (туннель работает, чужой UUID отвергается); подписанный APK как артефакт.

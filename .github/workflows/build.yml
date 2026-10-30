@@ -49,8 +49,8 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           go install golang.org/x/mobile/cmd/gomobile@latest
           go install golang.org/x/mobile/cmd/gobind@latest
-          go get golang.org/x/mobile/bind
           go mod tidy
+          go get -tool golang.org/x/mobile/cmd/gobind
           gomobile init
           mkdir -p ../app/libs
           gomobile bind -v -target android/arm64,android/arm -androidapi 21 -javapkg com.voozduh.core \
