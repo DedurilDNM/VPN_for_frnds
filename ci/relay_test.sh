@@ -17,11 +17,12 @@ ip -n target addr add 10.0.2.2/24 dev t0; ip -n target link set t0 up
 ip -n client route add default via 10.0.1.1
 ip netns exec relay sysctl -qw net.ipv4.ip_forward=1
 
-APPLY=0 NFT_CONF=/tmp/relay.nft bash "$(dirname "$0")/../relay/relay.sh" 10.0.2.2
+PORTS=${PORTS:-"80 443 8443"}   # что пересылать (как аргументы relay.sh)
+APPLY=0 NFT_CONF=/tmp/relay.nft bash "$(dirname "$0")/../relay/relay.sh" 10.0.2.2 $PORTS
 ip netns exec relay nft -f /tmp/relay.nft
 
 # target: на каждом порту отвечает своим номером и IP клиента, которого видит
-for p in 80 443 8443 22; do
+for p in $PORTS 22; do
   ip netns exec target python3 -c "
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
@@ -34,7 +35,7 @@ done
 sleep 1
 
 fail=0
-for p in 80 443 8443; do
+for p in $PORTS; do
   r=$(ip netns exec client curl -s -m 5 "http://10.0.1.1:$p/" || true)
   echo "port $p -> '$r'"
   [ "$r" = "port=$p from=10.0.2.1" ] || fail=1   # дошло и target видит адрес моста (masquerade)

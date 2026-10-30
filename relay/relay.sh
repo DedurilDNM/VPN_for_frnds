@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Мост на российском VPS: пересылает TCP 80/443/8443 на основной сервер (Xray + панель).
 # Ничего не расшифровывает и не хранит. Запуск от root на чистом Ubuntu/Debian:
-#   bash relay.sh <IP основного сервера>
+#   bash relay.sh <IP основного сервера> [порты...]   (по умолчанию 80 443 8443; 80 нужен для сертификата)
 set -euo pipefail
-TARGET=${1:?"Укажи IP основного сервера: bash relay.sh 1.2.3.4"}
+TARGET=${1:?"Укажи IP основного сервера: bash relay.sh 1.2.3.4 [порты...]"}
 [[ $TARGET =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "Неверный IP: $TARGET"; exit 1; }
-PORTS="80, 443, 8443"
+shift
+LIST=("${@:-80 443 8443}")
+LIST=(${LIST[*]})
+for p in "${LIST[@]}"; do
+  [[ $p =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || { echo "Неверный порт: $p"; exit 1; }
+done
+[[ " ${LIST[*]} " == *" 80 "* ]] || LIST=(80 "${LIST[@]}")
+PORTS=$(IFS=,; echo "${LIST[*]}" | sed 's/,/, /g')
 NFT_CONF=${NFT_CONF:-/etc/nftables.conf}
 APPLY=${APPLY:-1}   # APPLY=0 — только записать правила (для тестов)
 
@@ -40,7 +47,7 @@ SYS
 sysctl --system >/dev/null
 if command -v ufw >/dev/null && ufw status | grep -q active; then
   sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
-  ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 8443/tcp; ufw reload
+  for p in "${LIST[@]}"; do ufw allow "$p/tcp"; done; ufw reload
 fi
 nft -f "$NFT_CONF"
 systemctl enable nftables >/dev/null 2>&1 || true
