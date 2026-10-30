@@ -113,16 +113,16 @@ jobs:
         id: e2e_latest
         continue-on-error: true
         run: ci/e2e.sh /tmp/xray/xray
-      - name: Fingerprint matrix — xray latest
+      - name: Diagnostics — xray latest
         continue-on-error: true
-        run: ci/e2e_fp.sh /tmp/xray/xray
+        run: ci/diag.sh /tmp/xray/xray
       - name: E2E — xray pinned
         run: |
           mkdir -p /tmp/xray-pinned
           curl -fsSL -o /tmp/xp.zip "https://github.com/XTLS/Xray-core/releases/download/$XRAY_PINNED/Xray-linux-64.zip"
           unzip -q /tmp/xp.zip -d /tmp/xray-pinned
           ci/e2e.sh /tmp/xray-pinned/xray || true
-          ci/e2e_fp.sh /tmp/xray-pinned/xray
+          ci/diag.sh /tmp/xray-pinned/xray
           exit 1  # диагностический прогон
 
       - name: Inspect APK
