@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "Запусти от root: sudo ./install.sh"; exit 1; }
 
-rand() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
+rand() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1" || true; }
 
 if ! command -v docker >/dev/null; then
   curl -fsSL https://get.docker.com | sh
