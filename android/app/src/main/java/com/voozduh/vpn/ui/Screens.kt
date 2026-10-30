@@ -221,11 +221,10 @@ fun LoginScreen(
             if (!editServer) {
                 TextButton(onClick = { editServer = true }) { Text("Изменить сервер", color = Palette.Muted) }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Нет сервера? Логин demo, пароль demo — посмотреть приложение",
-                color = Palette.Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
-            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { onLogin(Demo.LOGIN, Demo.LOGIN) }) {
+                Text("Нет сервера? Посмотреть демо", color = Palette.Sky)
+            }
         }
     }
 }
