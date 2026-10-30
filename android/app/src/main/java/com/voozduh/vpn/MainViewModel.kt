@@ -19,6 +19,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+    /** Импорт с незнакомого сервера ждёт подтверждения пользователя. */
+    var pendingImport by mutableStateOf<ImportLink?>(null)
+        private set
 
     init {
         refresh()
@@ -42,6 +45,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun import(link: ImportLink) {
+        val trusted = store.server.takeIf { it.isNotBlank() } ?: BuildConfig.PANEL_URL
+        if (link.needsConfirmation(trusted)) pendingImport = link else doImport(link)
+    }
+
+    fun confirmImport(accept: Boolean) {
+        val link = pendingImport ?: return
+        pendingImport = null
+        if (accept) doImport(link)
+    }
+
+    private fun doImport(link: ImportLink) {
         busy = true
         error = null
         viewModelScope.launch {

@@ -74,6 +74,14 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
 
 /** voozduh://import?server=https://...&token=... */
 data class ImportLink(val server: String, val token: String) {
+    val host: String get() = URI(server).host.orEmpty()
+
+    /** Ссылку может прислать кто угодно: без подтверждения — только на уже известный сервер. */
+    fun needsConfirmation(trusted: String): Boolean {
+        val t = PanelApi.normalizeUrl(trusted)
+        return t.isEmpty() || runCatching { URI(t).host }.getOrNull()?.equals(host, ignoreCase = true) != true
+    }
+
     companion object {
         fun parse(link: String?): ImportLink? {
             if (link == null) return null
@@ -83,7 +91,8 @@ data class ImportLink(val server: String, val token: String) {
                 val i = it.indexOf('=')
                 if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
             }.toMap()
-            val server = params["server"]?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
+            val server = params["server"]?.takeIf { it.startsWith("https://") && runCatching { URI(it).host }.getOrNull() != null }
+                ?: return null
             val token = params["token"]?.takeIf { it.isNotBlank() } ?: return null
             return ImportLink(server, token)
         }

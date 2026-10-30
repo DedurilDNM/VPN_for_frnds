@@ -95,6 +95,17 @@ class PanelApiTest {
         assertNull(ImportLink.parse("voozduh://import?server=https%3A%2F%2Fa"))
         assertNull(ImportLink.parse("https://import?server=https%3A%2F%2Fa&token=x"))
         assertNull(ImportLink.parse(null))
+        assertNull(ImportLink.parse("voozduh://import?server=http%3A%2F%2Fvpn.test&token=x")) // только https
+    }
+
+    @Test
+    fun importNeedsConfirmationUnlessTrustedHost() {
+        val l = ImportLink.parse("voozduh://import?server=https%3A%2F%2Fvpn.test%3A8443&token=t")!!
+        assertEquals("vpn.test", l.host)
+        assertEquals(false, l.needsConfirmation(trusted = "https://vpn.test:8443"))
+        assertEquals(false, l.needsConfirmation(trusted = "vpn.test:8443"))
+        assertEquals(true, l.needsConfirmation(trusted = "https://other.example"))
+        assertEquals(true, l.needsConfirmation(trusted = ""))
     }
 
     /** CI: настоящая панель (PANEL_TEST_URL/USER/PASS). */

@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voozduh.vpn.ui.HomeScreen
+import com.voozduh.vpn.ui.ImportConfirmDialog
 import com.voozduh.vpn.ui.LoginScreen
 import com.voozduh.vpn.ui.VoozduhTheme
 
@@ -37,6 +38,9 @@ class MainActivity : ComponentActivity() {
             VoozduhTheme {
                 val status by VpnState.status.collectAsStateWithLifecycle()
                 val profile = vm.profile
+                vm.pendingImport?.let { link ->
+                    ImportConfirmDialog(link.host, onResult = vm::confirmImport)
+                }
                 if (profile == null) {
                     LoginScreen(
                         server = vm.server,

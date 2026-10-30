@@ -115,3 +115,19 @@ def test_vless_link_and_sub(tmp_path, settings):
     assert d["Happ"] == f"happ://add/https://vpn.test/sub/{u.sub_token}"
     # клиенты на sing-box не проходят Reality у Xray >= 26.9.8 (нет X25519MLKEM768) — не предлагаем
     assert not {"Hiddify", "Streisand"} & set(d)
+
+
+def test_rate_limiter_prunes_stale_keys():
+    rl = RateLimiter(limit=1, window=0.01, max_keys=10)
+    for i in range(50):
+        rl.hit(f"k{i}")
+    time.sleep(0.02)
+    rl.hit("fresh")
+    assert len(rl._hits) <= 10
+
+
+def test_routing_blocks_private_targets_given_as_domain(tmp_path, settings):
+    # IP-правило geoip:private не сработает для домена (localtest.me -> 127.0.0.1) без IPIfNonMatch
+    cfg = build_config([], settings, RealityKeys.generate())
+    assert cfg["routing"]["domainStrategy"] == "IPIfNonMatch"
+    assert {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"} in cfg["routing"]["rules"]

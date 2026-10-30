@@ -212,3 +212,26 @@ def test_cabinet_without_apk_hides_android_block(admin, client):
     create(admin, username="noapk1", password="pass123")
     client.post("/login", data={"username": "noapk1", "password": "pass123"})
     assert "Скачать VOOZDUH" not in client.get("/").text
+
+
+def test_session_dropped_after_rotate_or_password_reset(admin, client, app):
+    create(admin, username="stolen1", password="pass123")
+    u = app.state.db.by_username("stolen1")
+    from fastapi.testclient import TestClient
+    with TestClient(app, base_url="https://vpn.test", follow_redirects=False) as thief:
+        thief.post("/login", data={"username": "stolen1", "password": "pass123"})
+        assert "доступ активен" in thief.get("/").text
+        admin.post(f"/adm/users/{u.id}/rotate")
+        assert "Войти" in thief.get("/").text  # старая cookie больше не даёт новую ссылку
+        thief.post("/login", data={"username": "stolen1", "password": "pass123"})
+        assert "доступ активен" in thief.get("/").text
+        admin.post(f"/adm/users/{u.id}/password", data={"password": "newpass1"})
+        assert "Войти" in thief.get("/").text
+
+
+def test_oversized_credentials_rejected_without_growing_limiter(client):
+    big = "x" * 100_000
+    assert client.post("/api/login", json={"username": big, "password": "y"}).status_code == 401
+    assert client.post("/api/login", json={"username": "u1", "password": big}).status_code == 401
+    r = client.post("/login", data={"username": big, "password": "y"})
+    assert r.status_code == 303

@@ -20,4 +20,5 @@ ENV DATA_DIR=/data PYTHONUNBUFFERED=1
 VOLUME /data
 HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
 CMD ["uvicorn", "app.main:run", "--factory", "--host", "127.0.0.1", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--no-server-header"]
+     "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", "--no-server-header", \
+     "--no-access-log"]

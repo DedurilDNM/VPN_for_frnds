@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -153,6 +154,20 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, pass
             focusedContainerColor = Palette.Glass,
             unfocusedContainerColor = Palette.Glass,
         ),
+    )
+}
+
+@Composable
+fun ImportConfirmDialog(host: String, onResult: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onResult(false) },
+        title = { Text("Подключиться к серверу?") },
+        text = { Text("$host\n\nВесь трафик пойдёт через этот сервер. Подтверждай, только если ссылку дал администратор.") },
+        confirmButton = { TextButton(onClick = { onResult(true) }) { Text("Подключиться", color = Palette.Sky) } },
+        dismissButton = { TextButton(onClick = { onResult(false) }) { Text("Отмена", color = Palette.Muted) } },
+        containerColor = Palette.BgBottom,
+        titleContentColor = Palette.Text,
+        textContentColor = Palette.Muted,
     )
 }
 

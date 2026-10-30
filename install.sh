@@ -26,7 +26,7 @@ ADMIN_PATH=$ADMIN_PATH
 SECRET_KEY=$(rand 64)
 REALITY_DEST=www.microsoft.com:443
 REALITY_SNI=www.microsoft.com
-TITLE=VOOZDUH VPN
+TITLE="VOOZDUH VPN"
 ENV
   chmod 600 .env
 fi

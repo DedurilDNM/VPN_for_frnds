@@ -24,7 +24,14 @@ probe() {
 
 ok=0; probe && grep -q '^ip=' /tmp/trace && ok=1
 tail -n 20 /tmp/client.log
+# через VPN нельзя достучаться до localhost сервера (localtest.me -> 127.0.0.1, панель на :8000)
+loop=0; probe_url=http://localtest.me:8000/healthz
+python ci/e2e_config.py /tmp/app-config.json /tmp/client.json
+"$CLIENT" run -c /tmp/client.json > /tmp/client-loop.log 2>&1 & LP=$!
+for i in $(seq 20); do nc -z 127.0.0.1 2080 2>/dev/null && break; sleep 0.5; done
+curl -fsS --max-time 10 -x socks5h://127.0.0.1:2080 "$probe_url" >/dev/null 2>&1 || loop=1
+kill $LP; wait $LP 2>/dev/null
 bad=0; probe --break-uuid || bad=1
 echo "===== server"; tail -n 20 /tmp/panel-e2e.log
-echo "RESULT: tunnel=$ok reject_foreign_uuid=$bad"
-[ $ok = 1 ] && [ $bad = 1 ]
+echo "RESULT: tunnel=$ok reject_foreign_uuid=$bad block_server_loopback=$loop"
+[ $ok = 1 ] && [ $bad = 1 ] && [ $loop = 1 ]

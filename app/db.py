@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .security import hash_password, verify_password
 
+_DUMMY_HASH = hash_password("timing-equalizer")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,9 +100,9 @@ class DB:
 
     def authenticate(self, username: str, password: str) -> User | None:
         u = self.by_username(username)
-        if u and verify_password(password, u.password_hash):
-            return u
-        return None
+        # scrypt и для несуществующего логина — время ответа не выдаёт, есть ли пользователь
+        ok = verify_password(password, u.password_hash if u else _DUMMY_HASH)
+        return u if u and ok else None
 
     def set_enabled(self, user_id: int, enabled: bool) -> None:
         self._q("UPDATE users SET enabled=? WHERE id=?", (int(enabled), user_id))

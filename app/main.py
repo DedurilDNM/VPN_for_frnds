@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import hmac
 import io
+import os
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -27,6 +28,7 @@ HERE = Path(__file__).parent
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 MIN_PASSWORD = 6
 MAX_APK = 150 * 1024 * 1024
+MAX_CRED = 128
 
 
 class LoginIn(BaseModel):
@@ -99,11 +101,17 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return request.session.pop("flash", None)
 
     # ---------- кабинет друга ----------
+    def session_stamp(u) -> str:
+        # меняется при «Новые ключи» и смене пароля -> старые cookie перестают работать
+        return u.sub_token[-8:] + u.password_hash[-8:]
+
     def current_user(request: Request):
         uid = request.session.get("uid")
         u = db.get(uid) if uid else None
-        if uid and not u:
+        if uid and (not u or request.session.get("stamp") != session_stamp(u)):
             request.session.pop("uid", None)
+            request.session.pop("stamp", None)
+            return None
         return u
 
     @app.get("/healthz")
@@ -122,6 +130,9 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     @app.post("/login")
     def login(request: Request, username: str = Form(...), password: str = Form(...)):
+        if len(username) > MAX_CRED or len(password) > MAX_CRED:
+            flash(request, "Неверный логин или пароль")
+            return redirect("/")
         if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
             flash(request, "Слишком много попыток, подождите минуту")
             return redirect("/")
@@ -130,6 +141,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             flash(request, "Неверный логин или пароль")
             return redirect("/")
         request.session["uid"] = u.id
+        request.session["stamp"] = session_stamp(u)
         return redirect("/")
 
     @app.post("/logout")
@@ -169,6 +181,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     @app.post("/api/login")
     def api_login(request: Request, body: LoginIn):
         username = body.username.strip()
+        if len(username) > MAX_CRED or len(body.password) > MAX_CRED:
+            return api_error(401, "Неверный логин или пароль")
         if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
             return api_error(429, "Слишком много попыток, подождите минуту")
         u = db.authenticate(username, body.password)
@@ -198,7 +212,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     @app.post(A + "/login")
     def admin_login(request: Request, username: str = Form(...), password: str = Form(...)):
-        if not limiter.hit(f"a:{client_ip(request)}"):
+        if len(username) > MAX_CRED or len(password) > MAX_CRED or not limiter.hit(f"a:{client_ip(request)}"):
             flash(request, "Слишком много попыток, подождите минуту")
             return redirect(f"{A}/login")
         ok = hmac.compare_digest(username.encode(), s.admin_user.encode()) & \
@@ -337,5 +351,6 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
 
 def run() -> FastAPI:  # точка входа uvicorn --factory
+    os.umask(0o077)  # БД с хешами и токенами — только для владельца
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     return create_app()

@@ -33,14 +33,19 @@ def generate_password(length: int = 10) -> str:
 class RateLimiter:
     """Не больше `limit` попыток за `window` секунд на ключ."""
 
-    def __init__(self, limit: int = 5, window: float = 60.0):
-        self.limit, self.window = limit, window
+    def __init__(self, limit: int = 5, window: float = 60.0, max_keys: int = 10_000):
+        self.limit, self.window, self.max_keys = limit, window, max_keys
         self._hits: dict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
 
     def hit(self, key: str) -> bool:
         now = time.monotonic()
         with self._lock:
+            if len(self._hits) >= self.max_keys:  # не даём словарю расти бесконечно
+                for k in [k for k, q in self._hits.items() if not q or now - q[-1] > self.window]:
+                    del self._hits[k]
+                if len(self._hits) >= self.max_keys:
+                    self._hits.clear()
             q = self._hits[key]
             while q and now - q[0] > self.window:
                 q.popleft()

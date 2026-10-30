@@ -74,7 +74,8 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
             {"protocol": "freedom", "tag": "direct"},
             {"protocol": "blackhole", "tag": "block"},
         ],
-        "routing": {"rules": [
+        # IPIfNonMatch: домен, указывающий на приватный адрес (localtest.me -> 127.0.0.1), тоже блокируется
+        "routing": {"domainStrategy": "IPIfNonMatch", "rules": [
             {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"},
             {"type": "field", "protocol": ["bittorrent"], "outboundTag": "block"},
         ]},
