@@ -248,10 +248,7 @@ fun LoginScreen(
                         onLogin(username, password)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        if (!editServer) DialogButton("Изменить сервер", Palette.Muted) { editServer = true } else Spacer(Modifier)
-                        DialogButton("Демо без сервера") { onLogin(Demo.LOGIN, Demo.LOGIN) }
-                    }
+                    if (!editServer) DialogButton("Изменить сервер", Palette.Muted) { editServer = true }
                 }
             }
         }
