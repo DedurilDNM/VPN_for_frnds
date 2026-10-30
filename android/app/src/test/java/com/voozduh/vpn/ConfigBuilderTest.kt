@@ -40,6 +40,8 @@ class ConfigBuilderTest {
         assertEquals("xhttp", ss.getString("network"))
         assertEquals("/abcd", ss.getJSONObject("xhttpSettings").getString("path"))
         assertEquals("auto", ss.getJSONObject("xhttpSettings").getString("mode"))
+        // соединения пересоздаются раньше, чем их обрывает оператор
+        assertEquals("300-600", ss.getJSONObject("xhttpSettings").getJSONObject("xmux").getString("hMaxReusableSecs"))
         val user = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
             .getJSONArray("users").getJSONObject(0)
         assertTrue(!user.has("flow")) // Vision не поддерживается поверх XHTTP

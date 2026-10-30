@@ -4,12 +4,17 @@ package xraycore
 
 import (
 	"context"
+	"errors"
+	gonet "net"
+	"net/http"
 	"os"
 	"reflect"
 	"strconv"
 	"sync"
+	"time"
 	"unsafe"
 
+	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
 	_ "github.com/xtls/xray-core/main/distro/all"
@@ -50,6 +55,38 @@ func Stop() error {
 		return nil
 	}
 	return closeInstance()
+}
+
+// Probe делает HTTP GET через запущенный Xray (по его маршрутизации, как трафик из туннеля) и возвращает код
+// ответа. Нужен приложению, чтобы проверять, жив ли туннель: собственные сокеты приложения идут мимо VPN.
+func Probe(url string, timeoutMs int32) (int32, error) {
+	mu.Lock()
+	inst := instance
+	mu.Unlock()
+	if inst == nil {
+		return 0, errors.New("xray is not running")
+	}
+	client := &http.Client{
+		Timeout: time.Duration(timeoutMs) * time.Millisecond,
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			Proxy:             nil,
+			DialContext: func(ctx context.Context, network, addr string) (gonet.Conn, error) {
+				dest, err := xnet.ParseDestination(network + ":" + addr)
+				if err != nil {
+					return nil, err
+				}
+				return core.Dial(ctx, inst, dest)
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get(url)
+	if err != nil {
+		return 0, err
+	}
+	resp.Body.Close()
+	return int32(resp.StatusCode), nil
 }
 
 func closeInstance() error {

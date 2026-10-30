@@ -37,7 +37,13 @@ object ConfigBuilder {
             // соединение с сервером идёт через outbound "fragment": первый пакет TLS режется на куски,
             // DPI не может распознать и выбросить его
             .put("sockopt", JSONObject().put("dialerProxy", FRAGMENT_TAG))
-        if (s.network == "xhttp") stream.put("xhttpSettings", JSONObject().put("path", s.path).put("mode", "auto"))
+        if (s.network == "xhttp") stream.put("xhttpSettings", JSONObject().put("path", s.path).put("mode", "auto")
+            // соединения с сервером пересоздаются каждые 5–10 мин (по умолчанию 30–50): долгоживущие
+            // соединения оператор со временем тихо обрывает. Остальное — как дефолты Xray.
+            .put("xmux", JSONObject()
+                .put("maxConcurrency", 1)
+                .put("hMaxRequestTimes", "600-900")
+                .put("hMaxReusableSecs", "300-600")))
 
         val proxy = JSONObject()
             .put("tag", "proxy")
