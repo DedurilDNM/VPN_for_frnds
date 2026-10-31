@@ -36,3 +36,13 @@ FINGERPRINT=firefox
 - Что видит сервер: `docker compose logs --since 3m panel | grep -oE "accepted (tcp|udp)|invalid connection.*: [a-z ]+$" | sort | uniq -c`
   (нужен `XRAY_LOGLEVEL=info` в `.env`)
 - SSH с телефона к зарубежному серверу рвётся — заходить через мост: `ssh root@<мост>` → `ssh root@<основной>`.
+
+
+## Секреты GitHub (Settings → Secrets and variables → Actions)
+| Секрет | Зачем | Если потерять |
+|---|---|---|
+| `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD` | подпись APK — обновления ставятся поверх | всем один раз переустановить приложение |
+| `UPDATE_SIGNING_KEY` | подпись установщика Windows (Ed25519); панель и приложение проверяют её | новый ключ + новая версия приложения с новым открытым ключом |
+| `PANEL_RELEASE_TOKEN` | CI сам загружает сборки в панель (коммит с `[release]`) | «Перевыпустить токен» в веб-админке |
+
+Храни копии ключей у себя (не в репозитории). Включи 2FA в GitHub — аккаунт даёт доступ ко всему.
