@@ -83,9 +83,10 @@ class PanelApiTest {
 
     @Test
     fun networkErrorIsCodeZero() {
-        stop()
         try {
-            PanelApi(base, timeoutMs = 2000).profile("TOK")
+            // порт 1 на loopback никто не слушает — соединение гарантированно отвергнуто
+            // (освобождённый случайный порт мог успеть занять другой процесс)
+            PanelApi("http://127.0.0.1:1", timeoutMs = 2000).profile("TOK")
             fail()
         } catch (e: ApiException) {
             assertEquals(0, e.code)
