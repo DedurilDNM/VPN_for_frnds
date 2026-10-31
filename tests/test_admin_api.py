@@ -91,3 +91,11 @@ def test_admin_login_wrong_password_rate_limited(client):
         client.post("/api/login", json={"username": ADMIN[0], "password": "nope"})
     r = client.post("/api/login", json={"username": ADMIN[0], "password": ADMIN[1]})
     assert r.status_code == 429
+
+
+def test_admin_api_trusted_toggle(client, app):
+    body, h = admin_login(client)
+    uid = client.post("/api/admin/users", json={"username": "trust1"}, headers=h).json()["user"]["id"]
+    r = client.post(f"/api/admin/users/{uid}/trusted", headers=h).json()
+    assert r["user"]["trusted"] is True
+    assert client.post(f"/api/admin/users/{uid}/trusted", headers=h).json()["user"]["trusted"] is False

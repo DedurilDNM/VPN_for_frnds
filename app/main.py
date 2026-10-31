@@ -163,9 +163,12 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         u = current_user(request)
         if not u:
             return tpl.TemplateResponse(request, "login.html", {"error": pop_flash(request)})
+        # ссылки (подписка, Happ/v2RayTun, вход одной кнопкой) — только проверенным: их можно размножить
         return tpl.TemplateResponse(request, "cabinet.html", {
-            "u": u, "sub_url": links.sub_url(u, s), "deep": links.deep_links(u, s),
-            "has_apk": apk_path.exists(), "app_link": links.app_link(u, s),
+            "u": u, "has_apk": apk_path.exists(),
+            "sub_url": links.sub_url(u, s) if u.trusted else None,
+            "deep": links.deep_links(u, s) if u.trusted else {},
+            "app_link": links.app_link(u, s) if u.trusted else None,
         })
 
     @app.post("/login")
@@ -192,7 +195,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     @app.get("/qr.svg")
     def qr(request: Request):
         u = current_user(request)
-        if not u:
+        if not u or not u.trusted:
             raise HTTPException(401)
         buf = io.BytesIO()
         segno.make(links.sub_url(u, s), error="m").save(buf, kind="svg", scale=6, border=2, xmldecl=False)
@@ -201,7 +204,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     @app.get("/sub/{token}")
     def subscription(token: str):
         u = db.by_token(token)
-        if not u or not u.is_active():
+        if not u or not u.is_active() or not u.trusted:  # остальным — только приложение (одно устройство)
             raise HTTPException(404)
         return PlainTextResponse(links.sub_body(u, s, keys), headers=links.sub_headers(u, s))
 
@@ -256,20 +259,25 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             # админ в приложении: свой VPN-профиль (создаётся один раз) + токен для управления
             u = db.by_username(s.admin_user)
             if not u:
-                u = db.create_user(s.admin_user, generate_password(24), None, "админ")
+                u = db.create_user(s.admin_user, generate_password(24), None, "админ", trusted=True)
                 sync()
             return {"token": u.sub_token, "profile": links.profile(u, s, keys),
                     "admin": True, "admin_token": admin_signer.dumps({"fp": admin_fingerprint()})}
         u = db.authenticate(username, body.password)
         if not u:
             return api_error(401, "Неверный логин или пароль")
+        if not u.trusted:
+            # одно устройство: новый вход выдаёт новые ключи, прежнее устройство отключается
+            db.rotate(u.id)
+            sync()
+            u = db.get(u.id)
         return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
 
     @app.get("/api/profile")
     def api_profile(request: Request):
         u = bearer_user(request)
         if not u:
-            return api_error(401, "Сессия недействительна, войдите заново")
+            return api_error(401, "Вход выполнен на другом устройстве или доступ отключён — войди заново")
         return links.profile(u, s, keys)
 
     @app.get("/api/app/version")
@@ -310,7 +318,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     def user_json(u, traffic: dict | None = None) -> dict:
         d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
-             "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at}
+             "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted}
         if traffic is not None:
             d["traffic_month"] = traffic["month"].get(u.id, 0)
             d["traffic_total"] = traffic["total"].get(u.id, 0)
@@ -382,6 +390,13 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     def api_admin_expiry(request: Request, user_id: int, body: ExpiryIn):
         u = api_user(request, user_id)
         db.set_expiry(u.id, check_days(body.days))
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
+    @app.post("/api/admin/users/{user_id}/trusted")
+    def api_admin_trusted(request: Request, user_id: int):
+        u = api_user(request, user_id)
+        db.set_trusted(u.id, not u.trusted)
         sync()
         return {"user": user_json(db.get(u.id))}
 
@@ -544,6 +559,16 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         u = get_user_or_404(user_id)
         db.set_expiry(u.id, parse_days(days))
         sync()
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/trusted")
+    def admin_trusted(request: Request, user_id: int):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        db.set_trusted(u.id, not u.trusted)
+        sync()
+        flash(request, f"{u.username}: ссылки для iPhone и любые устройства разрешены" if not u.trusted else
+              f"{u.username}: ссылки отключены, ключи перевыпущены — только приложение, одно устройство")
         return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/rotate")

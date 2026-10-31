@@ -100,7 +100,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 profile = p
                 checkUpdate()
             } catch (e: ApiException) {
-                if (e.code == 401 && store.token == token) logout()
+                if (e.code == 401 && store.token == token) {
+                    logout()
+                    error = e.message // «Вход выполнен на другом устройстве…» — видно на экране входа
+                }
             }
         }
     }
@@ -237,6 +240,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
+
+    fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }
 
     fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); loadUsers(api, t) }
 

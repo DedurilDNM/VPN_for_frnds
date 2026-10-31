@@ -171,6 +171,8 @@ class PanelApiTest {
         assertEquals(false, api.adminToggle(adm, id).user!!.enabled)
         assertEquals(null, api.adminExpiry(adm, id, null).user!!.expiresAt)
         assertEquals("secret777", api.adminPassword(adm, id, "secret777").password)
+        assertEquals(true, api.adminTrusted(adm, id).user!!.trusted)
+        assertEquals(false, api.adminTrusted(adm, id).user!!.trusted)
         api.adminRotate(adm, id)
         api.adminDelete(adm, id)
         assertEquals(false, api.adminUsers(adm).any { it.username == "kt-friend" })

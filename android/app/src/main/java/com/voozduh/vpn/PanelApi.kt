@@ -20,6 +20,7 @@ data class AdminUser(
     val note: String,
     val trafficMonth: Long = 0,   // байт за текущий месяц
     val trafficTotal: Long = 0,   // байт за всё время
+    val trusted: Boolean = false, // ссылки для iPhone (Happ/v2RayTun) и без лимита устройств
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -31,6 +32,7 @@ data class AdminUser(
             note = o.optString("note", ""),
             trafficMonth = o.optLong("traffic_month", 0),
             trafficTotal = o.optLong("traffic_total", 0),
+            trusted = o.optBoolean("trusted", false),
         )
     }
 }
@@ -90,6 +92,8 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     fun adminExpiry(adminToken: String, id: Int, days: Int?) =
         adminResult(request("POST", "/api/admin/users/$id/expiry",
             JSONObject().put("days", days ?: JSONObject.NULL).toString(), adminToken))
+
+    fun adminTrusted(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/trusted", "{}", adminToken))
 
     fun adminRotate(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/rotate", "{}", adminToken))
 

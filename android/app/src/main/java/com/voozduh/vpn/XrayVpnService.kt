@@ -127,12 +127,37 @@ class XrayVpnService : VpnService() {
                 val ok = runCatching { Xraycore.probe(PROBE_URL, PROBE_TIMEOUT_MS) in 200..399 }.getOrDefault(false)
                 if (ok) probeWorks = true
                 fails = if (ok) 0 else fails + 1
-                if (fails >= 2 && probeWorks) {
+                if (fails >= 2) {
                     fails = 0
-                    reconnect("probe failed")
-                    pendingReconnect?.join()
+                    // ключи могли перевыпустить (вход на другом устройстве, «Новые ключи») — тогда не переподключаемся
+                    accessRevoked()?.let { msg -> revoke(msg); return@launch }
+                    if (probeWorks) {
+                        reconnect("probe failed")
+                        pendingReconnect?.join()
+                    }
                 }
             }
+        }
+    }
+
+    /** Текст ошибки, если сервер отозвал доступ (401 на профиль); null — доступ есть или сервер недоступен. */
+    private fun accessRevoked(): String? {
+        val store = Store(this)
+        val token = store.token ?: return null
+        return try {
+            PanelApi(store.server).profile(token)
+            null
+        } catch (e: ApiException) {
+            if (e.code == 401) e.message else null
+        }
+    }
+
+    private fun revoke(message: String) {
+        scope.launch(serial) {
+            cleanup()
+            VpnState.set(VpnStatus.Failed(message))
+            VpnTileService.refresh(this@XrayVpnService)
+            stopSelf()
         }
     }
 

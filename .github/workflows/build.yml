@@ -114,6 +114,8 @@ jobs:
           curl -fs localhost:8000/healthz | grep '"xray":true'
           curl -fs -c /tmp/cj -o /dev/null -d "username=admin&password=ci-admin-pass" localhost:8000/admin/login
           curl -fs -b /tmp/cj -o /dev/null -d "username=ci-user&password=ci-pass-123&days=1" localhost:8000/admin/users
+          # ci-user логинится много раз (e2e, контракт, нагрузка): без лимита устройств, иначе каждый вход менял бы ключи
+          curl -fs -b /tmp/cj -o /dev/null -X POST localhost:8000/admin/users/1/trusted
           curl -fs -H 'content-type: application/json' -d '{"username":"ci-user","password":"ci-pass-123"}' \
             localhost:8000/api/login | python -c "import json,sys; json.dump(json.load(sys.stdin)['profile'], open('/tmp/profile.json','w'))"
           cat /tmp/profile.json

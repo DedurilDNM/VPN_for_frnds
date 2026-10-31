@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
     enabled INTEGER NOT NULL DEFAULT 1,
     expires_at INTEGER,
     note TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    trusted INTEGER NOT NULL DEFAULT 0  -- 1: ссылки для Happ/v2RayTun и без лимита устройств
 );
 CREATE TABLE IF NOT EXISTS traffic (
     user_id INTEGER NOT NULL,
@@ -43,6 +44,7 @@ class User:
     expires_at: int | None
     note: str
     created_at: int
+    trusted: bool = False
 
     def is_expired(self, now: float | None = None) -> bool:
         return self.expires_at is not None and self.expires_at <= (now or time.time())
@@ -64,6 +66,9 @@ class DB:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
+            if "trusted" not in cols:  # база создана до появления колонки
+                self._conn.execute("ALTER TABLE users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0")
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -75,16 +80,18 @@ class DB:
             return None
         d = dict(row)
         d["enabled"] = bool(d["enabled"])
+        d["trusted"] = bool(d.get("trusted", 0))
         return User(**d)
 
-    def create_user(self, username: str, password: str, days: int | None = None, note: str = "") -> User:
+    def create_user(self, username: str, password: str, days: int | None = None, note: str = "",
+                    trusted: bool = False) -> User:
         expires = int(time.time() + days * 86400) if days else None
         try:
             rows = self._q(
-                "INSERT INTO users(username,password_hash,uuid,sub_token,expires_at,note,created_at)"
-                " VALUES(?,?,?,?,?,?,?) RETURNING *",
+                "INSERT INTO users(username,password_hash,uuid,sub_token,expires_at,note,created_at,trusted)"
+                " VALUES(?,?,?,?,?,?,?,?) RETURNING *",
                 (username, hash_password(password), str(uuid.uuid4()), secrets.token_urlsafe(24),
-                 expires, note, int(time.time())),
+                 expires, note, int(time.time()), int(trusted)),
             )
         except sqlite3.IntegrityError as e:
             raise UserExists(username) from e
@@ -124,6 +131,11 @@ class DB:
     def rotate(self, user_id: int) -> None:
         self._q("UPDATE users SET uuid=?, sub_token=? WHERE id=?",
                 (str(uuid.uuid4()), secrets.token_urlsafe(24), user_id))
+
+    def set_trusted(self, user_id: int, trusted: bool) -> None:
+        self._q("UPDATE users SET trusted=? WHERE id=?", (int(trusted), user_id))
+        if not trusted:  # уже розданные ссылки должны перестать работать
+            self.rotate(user_id)
 
     def delete(self, user_id: int) -> None:
         self._q("DELETE FROM users WHERE id=?", (user_id,))

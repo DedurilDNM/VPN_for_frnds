@@ -71,8 +71,14 @@ def test_user_flow(admin, client, app):
     r = client.post("/login", data={"username": "petya", "password": "bad"})
     assert "Неверный" in client.get("/").text
     client.post("/login", data={"username": "petya", "password": "pass123"})
-    page = client.get("/").text
     u = app.state.db.by_username("petya")
+    # обычный друг: только приложение — ни подписки, ни QR, ни Happ
+    page = client.get("/").text
+    assert "доступ активен" in page and "/sub/" not in page and "happ://" not in page and "/qr.svg" not in page
+    assert client.get("/qr.svg").status_code == 401 and client.get(f"/sub/{u.sub_token}").status_code == 404
+    app.state.db.set_trusted(u.id, True)  # проверенный: ссылки для iPhone (админ здесь уже вышел)
+    u = app.state.db.by_username("petya")
+    page = client.get("/").text
     assert "доступ активен" in page and f"https://vpn.test/sub/{u.sub_token}" in page
     assert "happ://add/" in page and "hiddify://" not in page
     qr = client.get("/qr.svg")
@@ -159,6 +165,7 @@ def test_api_login_and_profile(admin, client, app):
     r = client.post("/api/login", json={"username": " andr1 ", "password": "pass123"})
     assert r.status_code == 200
     body = r.json()
+    u = app.state.db.by_username("andr1")  # вход выдал новые ключи (одно устройство)
     assert body["token"] == u.sub_token
     p = body["profile"]
     assert p["active"] and p["expires_at"] == u.expires_at
@@ -208,7 +215,7 @@ def test_apk_upload_and_download(admin, client, app, settings):
 
     client.post("/login", data={"username": "apkuser", "password": "pass123"})
     page = client.get("/").text
-    assert "Скачать VOOZDUH VPN" in page and "voozduh://import?server=https%3A%2F%2Fvpn.test&amp;token=" in page
+    assert "Скачать VOOZDUH VPN" in page and "voozduh://import" not in page and "одно устройство" in page
     r = client.get("/app.apk")
     assert r.status_code == 200 and r.content == apk
     assert r.headers["content-type"] == "application/vnd.android.package-archive"
@@ -272,3 +279,51 @@ def test_app_update_api(admin, client):
 def test_apk_without_version_warns(admin):
     admin.post("/adm/app", files={"file": ("x.apk", make_apk(None), "application/octet-stream")})
     assert "без номера версии" in admin.get("/adm/").text
+
+
+def test_single_device_login_kicks_previous(admin, client, app, runner):
+    create(admin, username="one1", password="pass123")
+    first = client.post("/api/login", json={"username": "one1", "password": "pass123"}).json()
+    second = client.post("/api/login", json={"username": "one1", "password": "pass123"}).json()
+    assert first["token"] != second["token"]
+    assert first["profile"]["server"]["uuid"] != second["profile"]["server"]["uuid"]
+    # первое устройство: токен не работает, его uuid в xray больше нет
+    r = client.get("/api/profile", headers={"authorization": f"Bearer {first['token']}"})
+    assert r.status_code == 401 and "другом устройстве" in r.json()["error"]
+    ids = [c["id"] for c in runner.applied[-1]["inbounds"][0]["settings"]["clients"]]
+    assert second["profile"]["server"]["uuid"] in ids and first["profile"]["server"]["uuid"] not in ids
+
+
+def test_trusted_user_keeps_devices_and_untrust_revokes_links(admin, client, app):
+    create(admin, username="ios1", password="pass123")
+    u = app.state.db.by_username("ios1")
+    admin.post(f"/adm/users/{u.id}/trusted")
+    a = client.post("/api/login", json={"username": "ios1", "password": "pass123"}).json()
+    b = client.post("/api/login", json={"username": "ios1", "password": "pass123"}).json()
+    assert a["token"] == b["token"]  # проверенному — сколько угодно устройств
+    assert client.get(f"/sub/{a['token']}").status_code == 200
+    admin.post(f"/adm/users/{u.id}/trusted")  # снять отметку: розданные ссылки перестают работать
+    assert client.get(f"/sub/{a['token']}").status_code == 404
+    assert client.get("/api/profile", headers={"authorization": f"Bearer {a['token']}"}).status_code == 401
+
+
+def test_admin_app_login_is_not_limited(client):
+    from .conftest import ADMIN
+    a = client.post("/api/login", json={"username": ADMIN[0], "password": ADMIN[1]}).json()
+    b = client.post("/api/login", json={"username": ADMIN[0], "password": ADMIN[1]}).json()
+    assert a["token"] == b["token"]
+
+
+def test_db_migration_adds_trusted(tmp_path):
+    import sqlite3
+    from app.db import DB
+    path = tmp_path / "old.db"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+              " password_hash TEXT NOT NULL, uuid TEXT NOT NULL UNIQUE, sub_token TEXT NOT NULL UNIQUE,"
+              " enabled INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, note TEXT NOT NULL DEFAULT '',"
+              " created_at INTEGER NOT NULL)")
+    c.execute("INSERT INTO users(username,password_hash,uuid,sub_token,created_at) VALUES('old','h','u1','t1',1)")
+    c.commit(); c.close()
+    u = DB(path).by_username("old")
+    assert u.trusted is False
