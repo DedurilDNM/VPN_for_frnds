@@ -3,6 +3,10 @@ services:
     build: .
     network_mode: host        # xray слушает :VLESS_PORT (443), панель — 127.0.0.1:8000
     env_file: .env
+    environment:
+      # время в веб-админке и границы месяцев трафика — по Москве (POSIX-формат, tzdata в образе не нужна).
+      # Другой пояс: TZ в .env, например TZ=EKT-5 (UTC+5)
+      - TZ=${TZ:-MSK-3}
     volumes:
       - ./data:/data
     restart: unless-stopped
