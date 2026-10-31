@@ -212,13 +212,20 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
         updateProgress = 0f
         scope.launch {
             try {
-                val file = File(System.getProperty("java.io.tmpdir"), "VOOZDUH-${v.name}.exe")
+                // папка приложения в профиле пользователя, а не общая временная — меньше шансов подмены файла
+                val file = File(store.dir, "updates/VOOZDUH-${v.name}.exe").also { it.parentFile.mkdirs() }
                 var shown = -1
                 withContext(Dispatchers.IO) {
                     PanelApi(store.server).downloadWindows(token, v, file) { p ->
                         val pct = (p * 100).toInt()
                         if (pct != shown) { shown = pct; updateProgress = p }
                     }
+                }
+                // главное: подпись ключом, которого нет на сервере. Без неё не запускаем, даже если хеш совпал
+                if (!withContext(Dispatchers.IO) { UpdateSignature.verify(file, v.signature) }) {
+                    file.delete()
+                    updateError = "Подпись обновления неверна — установка отменена. Напиши в поддержку."
+                    return@launch
                 }
                 shutdown()
                 ProcessBuilder(file.absolutePath).start()

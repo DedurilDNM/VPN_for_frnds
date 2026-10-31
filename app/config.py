@@ -33,6 +33,8 @@ class Settings:
     cookie_secure: bool = True
     sync_interval: int = 60
     title: str = "VOOZDUH VPN"
+    # открытый ключ Ed25519 (DER, base64), которым CI подписывает Windows-сборки; закрытый — только в секретах GitHub
+    update_public_key: str = "MCowBQYDK2VwAyEA+wH2C4NQCOmdm8MgPknTIQXxr5FuIKHbgwquyWO5E5I="
 
     @classmethod
     def from_env(cls) -> "Settings":

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -35,6 +36,7 @@ HERE = Path(__file__).parent
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 MIN_PASSWORD = 6
 MAX_APK = 150 * 1024 * 1024
+MAX_WINDOWS_EXE = 300 * 1024 * 1024
 MAX_CRED = 128
 DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 MAX_DEVICES = 10
@@ -259,20 +261,46 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
                 h.update(chunk)
         return {"version_code": code, "version_name": name, "size": path.stat().st_size, "sha256": h.hexdigest()}
 
+    class BadUpload(Exception):
+        pass
+
+    def verify_update_signature(path: Path, signature: bytes) -> bool:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
+        key = load_der_public_key(base64.b64decode(s.update_public_key))
+        try:
+            key.verify(signature, path.read_bytes())
+            return True
+        except InvalidSignature:
+            return False
+
     def extract_windows(path: Path) -> tuple[Path, dict] | None:
-        """Сборка Windows из CI: zip с установщиком .exe и voozduh-version.json {"platform": "windows"}."""
+        """Сборка Windows из CI: zip с установщиком .exe, подписью .exe.sig (Ed25519, ключ только у CI)
+        и voozduh-version.json {"platform": "windows"}. None — это не Windows-сборка; BadUpload — сборка негодная."""
         try:
             with zipfile.ZipFile(path) as z:
                 v = json.loads(z.read("voozduh-version.json"))
                 if v.get("platform") != "windows":
                     return None
-                exes = [n for n in z.namelist() if n.lower().endswith(".exe") and "/" not in n.strip("/")]
+                flat = [i for i in z.infolist() if "/" not in i.filename.strip("/")]
+                exes = [i for i in flat if i.filename.lower().endswith(".exe")]
+                sigs = [i for i in flat if i.filename.lower().endswith(".exe.sig")]
                 if len(exes) != 1:
-                    return None
+                    raise BadUpload("В Windows-сборке должен быть ровно один .exe")
+                if exes[0].file_size > MAX_WINDOWS_EXE:  # zip-бомба: размер после распаковки
+                    raise BadUpload("Установщик слишком большой")
+                if len(sigs) != 1 or sigs[0].file_size > 1024:
+                    raise BadUpload("Windows-сборка без подписи — приложения её не установят")
+                signature = z.read(sigs[0])
                 out = win_path.with_suffix(".tmp")
                 with z.open(exes[0]) as src, out.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
-            return out, file_meta(out, int(v["code"]), str(v["name"])[:32])
+            if not verify_update_signature(out, signature):
+                out.unlink(missing_ok=True)
+                raise BadUpload("Подпись Windows-сборки неверна — загрузка отклонена")
+            meta = file_meta(out, int(v["code"]), str(v["name"])[:32])
+            meta["signature"] = base64.b64encode(signature).decode()
+            return out, meta
         except (KeyError, ValueError, TypeError, zipfile.BadZipFile):
             return None
 
@@ -566,6 +594,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             "panel_url": s.panel_url, "traffic": traffic_view(), "devices": db.all_devices(),
             "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(), "win_meta": windows_meta(),
             "release_token": release_token(),
+            "weak_admin_password": len(s.admin_password) < 12,
         })
 
     def store_upload(stream) -> tuple[bool, str]:
@@ -585,7 +614,11 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
                     tmp.unlink()
                     return False, "Файл слишком большой"
                 f.write(chunk)
-        win = extract_windows(tmp) if zipfile.is_zipfile(tmp) else None
+        try:
+            win = extract_windows(tmp) if zipfile.is_zipfile(tmp) else None
+        except BadUpload as e:
+            tmp.unlink(missing_ok=True)
+            return False, str(e)
         if win:  # сборка для Windows (zip из CI): кладём установщик
             exe, meta = win
             tmp.unlink(missing_ok=True)

@@ -356,11 +356,14 @@ def test_new_password_kicks_devices(admin, client, app, runner):
     assert client.post("/api/login", json={"username": "pw1", "password": "newpass1"}).status_code == 200
 
 
-def make_windows_zip(code: int, exe: bytes) -> bytes:
+def make_windows_zip(code: int, exe: bytes, sig: bytes | None = b"auto") -> bytes:
     import io, json, zipfile
+    from .conftest import TEST_UPDATE_KEY
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(f"VOOZDUH-1.0.{code}.exe", exe)
+        if sig is not None:
+            z.writestr(f"VOOZDUH-1.0.{code}.exe.sig", TEST_UPDATE_KEY.sign(exe) if sig == b"auto" else sig)
         z.writestr("voozduh-version.json", json.dumps({"code": code, "name": f"1.0.{code}", "platform": "windows"}))
     return buf.getvalue()
 
@@ -379,7 +382,10 @@ def test_windows_build_upload_download_and_update_api(admin, client, app):
                                             "device_id": "win-device-0001", "platform": "windows"}).json()["token"]
     h = {"Authorization": f"Bearer {token}"}
     v = client.get("/api/app/version?platform=windows", headers=h).json()
-    assert v == {"version_code": 77, "version_name": "1.0.77", "size": len(exe), "sha256": hashlib.sha256(exe).hexdigest()}
+    import base64
+    from .conftest import TEST_UPDATE_KEY
+    assert v == {"version_code": 77, "version_name": "1.0.77", "size": len(exe), "sha256": hashlib.sha256(exe).hexdigest(),
+                 "signature": base64.b64encode(TEST_UPDATE_KEY.sign(exe)).decode()}
     assert client.get("/api/app/version", headers=h).status_code == 404  # APK для Android не загружен
     assert client.get("/api/app/windows.exe", headers=h).content == exe
     assert client.get("/api/app/windows.exe").status_code == 401
@@ -409,3 +415,30 @@ def test_ci_release_upload_with_token(admin, client, app):
     # перевыпуск: старый токен больше не работает
     admin.post("/adm/release-token")
     assert client.post("/api/release", files=files, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+
+def test_windows_upload_requires_valid_signature(admin, app, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    exe = b"MZ" + b"\x01" * 512
+    up = lambda data: admin.post("/adm/app", files={"file": ("w.zip", data, "application/zip")})
+    up(make_windows_zip(80, exe, sig=None))
+    assert "без подписи" in admin.get("/adm/").text
+    up(make_windows_zip(81, exe, sig=Ed25519PrivateKey.generate().sign(exe)))  # чужой ключ (захваченный сервер)
+    assert "Подпись Windows-сборки неверна" in admin.get("/adm/").text
+    assert not (app.state.settings.data_dir / "app" / "voozduh-windows.exe").exists()
+    import app.main as m
+    monkeypatch.setattr(m, "MAX_WINDOWS_EXE", 100)  # zip-бомба: распакованный размер больше лимита
+    up(make_windows_zip(82, exe))
+    assert "слишком большой" in admin.get("/adm/").text
+
+
+def test_weak_admin_password_warning(admin, settings, runner):
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    assert "Пароль админа короче 12 символов" not in admin.get("/adm/").text  # 14 символов — норм
+    weak = replace(settings, admin_password="short123")
+    with TestClient(create_app(weak, runner), base_url="https://vpn.test", follow_redirects=False) as c:
+        c.post("/adm/login", data={"username": weak.admin_user, "password": "short123"})
+        assert "Пароль админа короче 12 символов" in c.get("/adm/").text

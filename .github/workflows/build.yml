@@ -261,6 +261,25 @@ jobs:
           New-Item -ItemType Directory -Force pkg | Out-Null
           Copy-Item $exe.FullName "pkg/VOOZDUH-1.0.${{ github.run_number }}.exe"
           Set-Content -Encoding ascii pkg/voozduh-version.json '{"code":${{ github.run_number }},"name":"1.0.${{ github.run_number }}","platform":"windows"}'
+      - name: Sign the installer (Ed25519; private key only in GitHub secrets, the app and panel verify)
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          EXE=pkg/VOOZDUH-1.0.${{ github.run_number }}.exe
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::UPDATE_SIGNING_KEY не задан — установщик без подписи, панель и приложения его не примут"; exit 0
+          fi
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.pem"
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/update.pem" -rawin -in "$EXE" -out "$EXE.sig"
+          rm -f "$RUNNER_TEMP/update.pem"
+          # проверка тем же открытым ключом, что зашит в приложение и панель
+          grep -o 'PUBLIC_KEY = "[^"]*"' desktop/src/main/kotlin/com/voozduh/desktop/UpdateSignature.kt | cut -d'"' -f2 \
+            | base64 -d | openssl pkey -pubin -inform DER -out "$RUNNER_TEMP/update.pub"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/update.pub" -rawin -in "$EXE" -sigfile "$EXE.sig"
+      - name: Zip for the panel
+        shell: pwsh
+        run: |
           Compress-Archive -Path pkg/* -DestinationPath VOOZDUH-Windows.zip
           Get-Item VOOZDUH-Windows.zip | Format-List Name,Length
       - uses: actions/upload-artifact@v4

@@ -63,3 +63,39 @@ class DesktopTest {
         assertFalse(core.running)
     }
 }
+
+class SecurityTest {
+    private fun keyPair() = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+
+    @Test
+    fun updateSignatureAcceptsOnlyOurKey() {
+        val f = java.io.File.createTempFile("upd", ".exe").apply { writeBytes(ByteArray(200_000) { (it % 251).toByte() }) }
+        val ours = keyPair()
+        val pub = java.util.Base64.getEncoder().encodeToString(ours.public.encoded)
+        fun sign(k: java.security.PrivateKey) = java.security.Signature.getInstance("Ed25519").run {
+            initSign(k); update(f.readBytes()); java.util.Base64.getEncoder().encodeToString(sign())
+        }
+        org.junit.Assert.assertTrue(UpdateSignature.verify(f, sign(ours.private), pub))
+        org.junit.Assert.assertFalse(UpdateSignature.verify(f, sign(keyPair().private), pub))  // чужой ключ (захват сервера)
+        org.junit.Assert.assertFalse(UpdateSignature.verify(f, "", pub))                         // без подписи
+        val good = sign(ours.private)
+        f.appendBytes(byteArrayOf(1))                                                            // подменённый файл
+        org.junit.Assert.assertFalse(UpdateSignature.verify(f, good, pub))
+    }
+
+    @Test
+    fun embeddedPublicKeyParses() {
+        java.security.KeyFactory.getInstance("Ed25519")
+            .generatePublic(java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(UpdateSignature.PUBLIC_KEY)))
+    }
+
+    /** На Windows токен в файле зашифрован DPAPI и читается обратно; вне Windows — как раньше. */
+    @Test
+    fun tokenIsEncryptedOnWindows() {
+        val dir = java.nio.file.Files.createTempDirectory("vz").toFile()
+        Store(dir).token = "SECRET-TOKEN-123"
+        val raw = java.io.File(dir, "store.properties").readText()
+        if (System.getProperty("os.name").startsWith("Windows")) org.junit.Assert.assertFalse(raw.contains("SECRET-TOKEN-123"))
+        org.junit.Assert.assertEquals("SECRET-TOKEN-123", Store(dir).token)
+    }
+}

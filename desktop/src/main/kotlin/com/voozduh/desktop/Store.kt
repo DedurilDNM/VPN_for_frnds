@@ -18,21 +18,30 @@ class Store(val dir: File = defaultDir()) {
         file.outputStream().use { props.store(it, "VOOZDUH") }
     }
 
+    /** Токены и профиль (ключ VLESS) — зашифрованы DPAPI: расшифровать может только этот пользователь Windows. */
+    private fun getSecret(key: String): String? = get(key)?.let { v ->
+        if (v.startsWith(DPAPI)) Secrets.unprotect(v.removePrefix(DPAPI))
+        else v.also { setSecret(key, it) }  // старое значение открытым текстом — сразу шифруем
+    }
+
+    private fun setSecret(key: String, value: String?) =
+        set(key, value?.let { v -> Secrets.protect(v)?.let { DPAPI + it } ?: v })
+
     var server: String
         get() = get("server") ?: BuildInfo.panelUrl
         set(v) = set("server", v)
 
     var token: String?
-        get() = get("token")
-        set(v) = set("token", v)
+        get() = getSecret("token")
+        set(v) = setSecret("token", v)
 
     var profile: Profile?
-        get() = get("profile")?.let { runCatching { Profile.fromJson(JSONObject(it)) }.getOrNull() }
-        set(v) = set("profile", v?.toJson()?.toString())
+        get() = getSecret("profile")?.let { runCatching { Profile.fromJson(JSONObject(it)) }.getOrNull() }
+        set(v) = setSecret("profile", v?.toJson()?.toString())
 
     var adminToken: String?
-        get() = get("admin_token")
-        set(v) = set("admin_token", v)
+        get() = getSecret("admin_token")
+        set(v) = setSecret("admin_token", v)
 
     /** Случайный id этой установки — сервер считает по нему устройства. */
     val deviceId: String
@@ -44,6 +53,8 @@ class Store(val dir: File = defaultDir()) {
     }
 
     companion object {
+        private const val DPAPI = "dpapi:"
+
         fun defaultDir(): File {
             val appData = System.getenv("APPDATA")
             return if (appData != null) File(appData, "VOOZDUH") else File(System.getProperty("user.home"), ".voozduh")

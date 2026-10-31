@@ -6,6 +6,7 @@
   <span>xray: {% if xray %}<span class="ok">работает</span>{% else %}<span class="err">остановлен</span>{% endif %}</span>
   <form method="post" action="{{ admin }}/logout"><button class="link">Выйти</button></form></header>
 {% if msg %}<p class="card msg">{{ msg }}</p>{% endif %}
+{% if weak_admin_password %}<p class="card msg">⚠️ Пароль админа короче 12 символов — его проще подобрать. Поменяй ADMIN_PASSWORD в .env на сервере на длинный случайный и перезапусти: <code>docker compose up -d</code>.</p>{% endif %}
 <form method="post" action="{{ admin }}/users" class="card grid">
   <input name="username" placeholder="логин" required autocapitalize="none">
   <input name="password" placeholder="пароль (пусто = сгенерировать)">

@@ -56,7 +56,7 @@ data class AdminUser(
 data class AdminOverview(val users: List<AdminUser>, val trafficMonth: Long, val trafficTotal: Long)
 
 /** Версия APK, загруженного админом в панель. */
-data class AppVersion(val code: Int, val name: String, val size: Long, val sha256: String)
+data class AppVersion(val code: Int, val name: String, val size: Long, val sha256: String, val signature: String = "")
 
 /** Результат действия админа: пользователь и (если выдан) новый пароль. */
 data class AdminResult(val user: AdminUser?, val password: String?)
@@ -138,7 +138,10 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     fun appVersion(token: String, platform: String = "android"): AppVersion? = try {
         val q = if (platform == "android") "" else "?platform=$platform"
         request("GET", "/api/app/version$q", token = token).let { o ->
-            parse { AppVersion(o.getInt("version_code"), o.getString("version_name"), o.getLong("size"), o.getString("sha256")) }
+            parse {
+                AppVersion(o.getInt("version_code"), o.getString("version_name"), o.getLong("size"), o.getString("sha256"),
+                    o.optString("signature", ""))
+            }
         }
     } catch (e: ApiException) {
         if (e.code == 404) null else throw e
