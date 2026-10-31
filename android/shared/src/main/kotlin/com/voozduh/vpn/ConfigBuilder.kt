@@ -30,15 +30,15 @@ object ConfigBuilder {
     }
 
     /** Windows: локальные SOCKS и HTTP (системный прокси) — только 127.0.0.1. */
-    fun buildProxy(s: Server, socksPort: Int, httpPort: Int): String {
+    fun buildProxy(s: Server, socksPort: Int, httpPort: Int, logLevel: String = "warning"): String {
         val socks = JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", socksPort)
             .put("protocol", "socks").put("settings", JSONObject().put("udp", true)).put("sniffing", sniffing())
         val http = JSONObject().put("tag", "http-in").put("listen", "127.0.0.1").put("port", httpPort)
             .put("protocol", "http").put("sniffing", sniffing())
-        return build(s, JSONArray().put(socks).put(http))
+        return build(s, JSONArray().put(socks).put(http), logLevel)
     }
 
-    private fun build(s: Server, inbounds: JSONArray): String {
+    private fun build(s: Server, inbounds: JSONArray, logLevel: String = "warning"): String {
 
         val reality = JSONObject()
             .put("serverName", s.sni)
@@ -76,7 +76,7 @@ object ConfigBuilder {
             .put(JSONObject().put("type", "field").put("network", "udp").put("port", "443").put("outboundTag", "block"))
 
         return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("log", JSONObject().put("loglevel", logLevel))
             .put("inbounds", inbounds)
             .put("outbounds", JSONArray()
                 .put(proxy)

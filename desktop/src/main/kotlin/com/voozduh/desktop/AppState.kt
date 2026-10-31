@@ -24,6 +24,9 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 
+/** Подробный лог ядра (%APPDATA%\VOOZDUH\xray.log, перезаписывается при подключении): видны ошибки связи с сервером. */
+private const val LOG_LEVEL = "info"
+
 /** Состояние приложения для Windows — то же, что MainViewModel + XrayVpnService на Android. */
 class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     private val core = XrayCore(store.dir)
@@ -116,7 +119,7 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 withContext(Dispatchers.IO) {
                     socksPort = XrayCore.freePort()
                     httpPort = XrayCore.freePort()
-                    core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort), httpPort)
+                    core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort)
                     proxy.enable(httpPort)
                 }
                 status = VpnStatus.Connected(System.currentTimeMillis())
@@ -169,7 +172,7 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                     return@launch
                 }
                 val srv = profile?.server ?: continue
-                if (probeWorks || !core.running) runCatching { core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort), httpPort) }
+                if (probeWorks || !core.running) runCatching { core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort) }
             }
         }
     }
