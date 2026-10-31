@@ -19,6 +19,26 @@ object ConfigBuilder {
         .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
 
     /** Android: вход — TUN (fd от VpnService). */
+    /**
+     * Мимо VPN (домен с суффиксом). Зоны .ru/.su/.рф и российские сервисы на других доменах.
+     * Работает и на Android (TUN, домен берётся из sniffing), и на Windows (прокси знает домен).
+     */
+    val RU_DIRECT = listOf(
+        "domain:ru", "domain:su", "domain:xn--p1ai", // .рф
+        // Яндекс
+        "domain:yandex.net", "domain:yastatic.net", "domain:yandex.com", "domain:yandexcloud.net", "domain:ya.cc",
+        "domain:kinopoisk.dev",
+        // VK, Одноклассники, Mail.ru, Дзен
+        "domain:vk.com", "domain:vk.me", "domain:vk.link", "domain:vk.company", "domain:userapi.com",
+        "domain:vk-cdn.net", "domain:vkuser.net", "domain:vkuseraudio.net", "domain:vkuservideo.net",
+        "domain:vkuseraudio.com", "domain:vkuservideo.com", "domain:mycdn.me", "domain:ok.me", "domain:odnoklassniki.com",
+        // маркетплейсы, сервисы, банки, связь
+        "domain:avito.st", "domain:wbstatic.net", "domain:wbbasket.ru", "domain:ozone.ru", "domain:ozon.travel",
+        "domain:2gis.com", "domain:2gis.io", "domain:qiwi.com", "domain:okko.tv", "domain:more.tv", "domain:premier.one",
+        "domain:sber.games", "domain:sberdevices.com", "domain:tinkoffjournal.com", "domain:tochka.com",
+        "domain:megafon.tv", "domain:wink.tv", "domain:start.ru",
+    )
+
     fun build(s: Server): String {
         val tun = JSONObject()
             .put("tag", "tun-in")
@@ -72,6 +92,8 @@ object ConfigBuilder {
 
         val rules = JSONArray()
             .put(JSONObject().put("type", "field").put("ip", JSONArray(PRIVATE_NETS)).put("outboundTag", "direct"))
+            // российские сайты — напрямую: настоящий российский IP для банков/Госуслуг, быстрее, канал сервера свободнее
+            .put(JSONObject().put("type", "field").put("domain", JSONArray(RU_DIRECT)).put("outboundTag", "direct"))
             // QUIC через Vision не идёт — блок заставляет приложения перейти на TCP
             .put(JSONObject().put("type", "field").put("network", "udp").put("port", "443").put("outboundTag", "block"))
 

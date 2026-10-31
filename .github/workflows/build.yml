@@ -162,8 +162,13 @@ jobs:
           /tmp/xray-client run -c /tmp/desktop-config.json > /tmp/desktop-xray.log 2>&1 & P=$!
           for i in $(seq 20); do nc -z 127.0.0.1 2091 && break; sleep 0.5; done
           curl -fsS --max-time 20 -x http://127.0.0.1:2091 https://www.cloudflare.com/cdn-cgi/trace | tee /tmp/dtrace
+          curl -sS -o /dev/null --max-time 20 -x http://127.0.0.1:2091 https://ya.ru/ || true
+          sleep 1
           kill $P
           grep -q '^ip=' /tmp/dtrace
+          # раздельное туннелирование: российское — напрямую, остальное — через сервер
+          grep -E 'ya\.ru:443 \[http-in [->]+ direct\]' /tmp/desktop-xray.log
+          grep -E 'www\.cloudflare\.com:443 \[http-in [->]+ proxy\]' /tmp/desktop-xray.log
       - name: Traffic accounting (real xray stats API -> panel)
         run: |
           TOK=$(curl -fs -H 'content-type: application/json' -d '{"username":"admin","password":"ci-admin-pass"}' \

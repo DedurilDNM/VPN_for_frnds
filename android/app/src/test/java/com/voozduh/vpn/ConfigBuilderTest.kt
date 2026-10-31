@@ -67,7 +67,12 @@ class ConfigBuilderTest {
         assertTrue(tun.getJSONObject("sniffing").getBoolean("enabled"))
         val rules = c.getJSONObject("routing").getJSONArray("rules")
         assertEquals("direct", rules.getJSONObject(0).getString("outboundTag"))
-        assertEquals("block", rules.getJSONObject(1).getString("outboundTag")) // QUIC -> TCP
+        // российские сайты — напрямую, до блокировки QUIC
+        val ru = rules.getJSONObject(1)
+        assertEquals("direct", ru.getString("outboundTag"))
+        val domains = (0 until ru.getJSONArray("domain").length()).map { ru.getJSONArray("domain").getString(it) }
+        assertTrue(domains.containsAll(listOf("domain:ru", "domain:su", "domain:xn--p1ai", "domain:vk.com", "domain:yandex.net")))
+        assertEquals("block", rules.getJSONObject(2).getString("outboundTag")) // QUIC -> TCP
         // первый outbound — дефолтный: всё, что не попало в правила, идёт в прокси
         assertEquals("proxy", c.getJSONArray("outbounds").getJSONObject(0).getString("tag"))
     }
