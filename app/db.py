@@ -122,7 +122,9 @@ class DB:
         self._q("UPDATE users SET enabled=? WHERE id=?", (int(enabled), user_id))
 
     def set_password(self, user_id: int, password: str) -> None:
+        """Новый пароль выкидывает все устройства: войти можно только с ним."""
         self._q("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id))
+        self.rotate(user_id)
 
     def set_expiry(self, user_id: int, days: int | None) -> None:
         expires = int(time.time() + days * 86400) if days else None

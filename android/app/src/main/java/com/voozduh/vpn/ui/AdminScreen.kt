@@ -112,7 +112,7 @@ fun AdminScreen(
                     Text(if (u.trusted) "Устройства: любые, ссылки для iPhone" else "Устройства: одно, только приложение", color = Palette.Muted)
                     Spacer(Modifier.height(8.dp))
                     Action(if (u.enabled) "Выключить доступ" else "Включить доступ") { close(); onToggle(u) }
-                    Action("Новый пароль (и поделиться)") { close(); onNewPassword(u) }
+                    Action("Новый пароль и поделиться (отключит его устройства)") { close(); onNewPassword(u) }
                     Action("Продлить на 30 дней") { close(); onExpiry(u, 30) }
                     Action("Сделать бессрочным") { close(); onExpiry(u, null) }
                     if (u.trusted) Action("Запретить ссылки iPhone (отключит его устройства)") {

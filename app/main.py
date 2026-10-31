@@ -179,6 +179,12 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         if not limiter.hit(f"u:{client_ip(request)}:{username.lower()}"):
             flash(request, "Слишком много попыток, подождите минуту")
             return redirect("/")
+        # любой вход начинается с чистого листа: прежний вход (другой пользователь) не должен «просвечивать»
+        request.session.pop("uid", None)
+        request.session.pop("stamp", None)
+        if is_admin_creds(username.strip(), password):  # одна страница входа для всех, как в приложении
+            request.session["admin"] = True
+            return redirect(A + "/")
         u = db.authenticate(username.strip(), password)
         if not u:
             flash(request, "Неверный логин или пароль")
@@ -384,6 +390,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             raise HTTPException(400, f"Пароль минимум {MIN_PASSWORD} символов")
         password = password or generate_password()
         db.set_password(u.id, password)
+        sync()  # новый пароль = новые ключи, старые устройства отключаются
         return {"user": user_json(db.get(u.id)), "password": password}
 
     @app.post("/api/admin/users/{user_id}/expiry")
@@ -550,7 +557,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             return redirect(A + "/")
         password = password or generate_password()
         db.set_password(u.id, password)
-        flash(request, f"Новый пароль {u.username}: {password}")
+        sync()  # новый пароль = новые ключи, старые устройства отключаются
+        flash(request, f"Новый пароль {u.username}: {password} — его устройства отключены, войти можно только с ним")
         return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/expiry")

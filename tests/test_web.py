@@ -327,3 +327,30 @@ def test_db_migration_adds_trusted(tmp_path):
     c.commit(); c.close()
     u = DB(path).by_username("old")
     assert u.trusted is False
+
+
+def test_root_login_with_admin_creds_opens_admin_and_drops_old_session(admin, client, app):
+    from .conftest import ADMIN
+    create(admin, username="mama1", password="pass123")
+    admin.post("/adm/logout")
+    client.post("/login", data={"username": "mama1", "password": "pass123"})
+    assert "mama1" in client.get("/").text
+    r = client.post("/login", data={"username": ADMIN[0], "password": ADMIN[1]})
+    assert r.status_code == 303 and r.headers["location"] == "/adm/"
+    assert client.get("/adm/").status_code == 200
+    assert "Привет, <b>mama1" not in client.get("/").text  # кабинет прежнего пользователя не показывается
+    client.post("/login", data={"username": "mama1", "password": "pass123"})
+    client.post("/login", data={"username": "mama1", "password": "wrong"})  # неудачный вход сбрасывает прежний
+    assert "Неверный" in client.get("/").text
+
+
+def test_new_password_kicks_devices(admin, client, app, runner):
+    create(admin, username="pw1", password="pass123")
+    u = app.state.db.by_username("pw1")
+    app.state.db.set_trusted(u.id, True)
+    tok = client.post("/api/login", json={"username": "pw1", "password": "pass123"}).json()["token"]
+    admin.post(f"/adm/users/{u.id}/password", data={"password": "newpass1"})
+    assert client.get("/api/profile", headers={"authorization": f"Bearer {tok}"}).status_code == 401
+    new_uuid = app.state.db.by_username("pw1").uuid
+    assert new_uuid in [c["id"] for c in runner.applied[-1]["inbounds"][0]["settings"]["clients"]]
+    assert client.post("/api/login", json={"username": "pw1", "password": "newpass1"}).status_code == 200

@@ -146,7 +146,7 @@ jobs:
         run: >
           gradle --no-daemon testReleaseUnitTest assembleRelease
           -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
-          -PpanelUrl=${{ vars.PANEL_URL }}
+          -PpanelUrl=${{ vars.PANEL_URL || 'https://135.136.188.105:9443' }}
 
       # ---------- e2e: конфиг приложения + ядро приложения -> настоящий xray-сервер ----------
       - name: App config is valid for Xray (with TUN)
