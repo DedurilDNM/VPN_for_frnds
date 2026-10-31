@@ -221,6 +221,9 @@ class DB:
         u = self.get(d.user_id)
         return (u, d) if u else None
 
+    def delete_device(self, user_id: int, device_pk: int) -> bool:
+        return bool(self._q("DELETE FROM devices WHERE id=? AND user_id=? RETURNING id", (device_pk, user_id)))
+
     def touch_device(self, device_id: int) -> None:
         self._q("UPDATE devices SET last_seen=? WHERE id=?", (int(time.time()), device_id))
 

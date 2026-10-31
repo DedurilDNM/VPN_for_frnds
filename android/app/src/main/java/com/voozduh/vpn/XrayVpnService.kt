@@ -127,10 +127,11 @@ class XrayVpnService : VpnService() {
                 val ok = runCatching { Xraycore.probe(PROBE_URL, PROBE_TIMEOUT_MS) in 200..399 }.getOrDefault(false)
                 if (ok) probeWorks = true
                 fails = if (ok) 0 else fails + 1
+                // ключи могли отозвать (вход на другом устройстве сверх лимита, «Новые ключи») — проверяем сразу,
+                // чтобы не показывать «ПОДКЛЮЧЕНО», когда сервер уже не пускает
+                if (!ok) accessRevoked()?.let { msg -> revoke(msg); return@launch }
                 if (fails >= 2) {
                     fails = 0
-                    // ключи могли перевыпустить (вход на другом устройстве, «Новые ключи») — тогда не переподключаемся
-                    accessRevoked()?.let { msg -> revoke(msg); return@launch }
                     if (probeWorks) {
                         reconnect("probe failed")
                         pendingReconnect?.join()

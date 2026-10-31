@@ -175,6 +175,9 @@ class PanelApiTest {
         val id = created.user!!.id
         assertEquals(10, created.password!!.length)
         assertEquals(true, api.login("kt-friend", created.password!!, "kt-device-0001", "android").profile.active)
+        val dev = api.adminUsers(adm).first { it.id == id }.deviceList.single()
+        assertEquals("android", dev.platform)
+        assertEquals(0, api.adminDeleteDevice(adm, id, dev.id).user!!.devices)
         assertEquals(false, api.adminToggle(adm, id).user!!.enabled)
         assertEquals(null, api.adminExpiry(adm, id, null).user!!.expiresAt)
         assertEquals("secret777", api.adminPassword(adm, id, "secret777").password)

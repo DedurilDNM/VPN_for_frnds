@@ -429,6 +429,9 @@ private fun PowerButton(status: VpnStatus, active: Boolean, onClick: () -> Unit)
     }
 }
 
+internal fun formatDateTime(unix: Long): String =
+    if (unix <= 0) "—" else SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(unix * 1000))
+
 internal fun formatDate(unix: Long): String =
     SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(unix * 1000))
 

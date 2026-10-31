@@ -245,6 +245,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun adminDevices(u: AdminUser, max: Int) = adminCall { api, t -> api.adminDevices(t, u.id, max); loadUsers(api, t) }
 
+    fun adminDeleteDevice(u: AdminUser, d: com.voozduh.vpn.AdminDevice) =
+        adminCall { api, t -> api.adminDeleteDevice(t, u.id, d.id); loadUsers(api, t) }
     fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }
 
     fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); loadUsers(api, t) }

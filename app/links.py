@@ -64,6 +64,10 @@ def profile(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None) ->
     return p
 
 
+def fmt_time(ts: int | None) -> str:
+    return "—" if not ts else time.strftime("%d.%m %H:%M", time.localtime(ts))
+
+
 def fmt_expiry(ts: int | None) -> str:
     return "бессрочно" if ts is None else time.strftime("%d.%m.%Y", time.localtime(ts))
 

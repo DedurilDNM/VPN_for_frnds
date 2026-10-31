@@ -162,8 +162,8 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 val ok = probe()
                 if (ok) probeWorks = true
                 fails = if (ok) 0 else fails + 1
-                if (fails < 2) continue
-                fails = 0
+                if (ok) continue
+                // ключи могли отозвать (вход на другом устройстве сверх лимита) — проверяем сразу после первой неудачи
                 val revoked = store.token?.let { t ->
                     try { PanelApi(store.server).profile(t); null } catch (e: ApiException) { if (e.code == 401) e.message else null }
                 }
@@ -171,6 +171,8 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                     withContext(Dispatchers.Main) { disconnect(); status = VpnStatus.Failed(revoked) }
                     return@launch
                 }
+                if (fails < 2) continue
+                fails = 0
                 val srv = profile?.server ?: continue
                 if (probeWorks || !core.running) runCatching { core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort) }
             }
@@ -267,6 +269,8 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     fun adminNewPassword(u: AdminUser) = adminCall { api, t -> issued = u.username to api.adminPassword(t, u.id).password!! }
     fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
     fun adminDevices(u: AdminUser, max: Int) = adminCall { api, t -> api.adminDevices(t, u.id, max); loadUsers(api, t) }
+    fun adminDeleteDevice(u: AdminUser, d: com.voozduh.vpn.AdminDevice) =
+        adminCall { api, t -> api.adminDeleteDevice(t, u.id, d.id); loadUsers(api, t) }
     fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }
     fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); loadUsers(api, t) }
     fun adminDelete(u: AdminUser) = adminCall { api, t -> api.adminDelete(t, u.id); loadUsers(api, t) }

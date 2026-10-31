@@ -10,6 +10,9 @@ class ApiException(val code: Int, message: String) : IOException(message)
 
 data class LoginResult(val token: String, val profile: Profile, val adminToken: String? = null)
 
+/** Устройство пользователя (свой ключ VLESS). */
+data class AdminDevice(val id: Int, val platform: String, val name: String, val lastSeen: Long)
+
 /** Пользователь в админке приложения. */
 data class AdminUser(
     val id: Int,
@@ -23,6 +26,7 @@ data class AdminUser(
     val trusted: Boolean = false, // ссылки для iPhone (Happ/v2RayTun) и без лимита устройств
     val devices: Int = 0,         // сколько устройств сейчас
     val maxDevices: Int = 2,      // лимит устройств
+    val deviceList: List<AdminDevice> = emptyList(),
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -37,6 +41,13 @@ data class AdminUser(
             trusted = o.optBoolean("trusted", false),
             devices = o.optInt("devices", 0),
             maxDevices = o.optInt("max_devices", 2),
+            deviceList = o.optJSONArray("device_list")?.let { a ->
+                (0 until a.length()).map { i ->
+                    a.getJSONObject(i).let { d ->
+                        AdminDevice(d.getInt("id"), d.optString("platform"), d.optString("name"), d.optLong("last_seen"))
+                    }
+                }
+            } ?: emptyList(),
         )
     }
 }
@@ -100,6 +111,9 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
 
     fun adminDevices(adminToken: String, id: Int, max: Int) =
         adminResult(request("POST", "/api/admin/users/$id/devices", JSONObject().put("max", max).toString(), adminToken))
+
+    fun adminDeleteDevice(adminToken: String, id: Int, deviceId: Int) =
+        adminResult(request("DELETE", "/api/admin/users/$id/devices/$deviceId", token = adminToken))
 
     fun adminTrusted(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/trusted", "{}", adminToken))
 

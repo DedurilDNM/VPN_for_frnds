@@ -40,7 +40,9 @@ navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execComm
   <td>{{ fmt_expiry(u.expires_at) }}</td>
   <td>{{ fmt_bytes(traffic.month.get(u.id, 0)) }} / {{ fmt_bytes(traffic.total.get(u.id, 0)) }}</td>
   <td>{% if u.trusted %}<span class="ok">любые + ссылки iPhone</span>{% else %}{{ devices.get(u.id, []) | length }} из {{ u.max_devices }}
-    <form method="post" action="{{ admin }}/users/{{ u.id }}/devices" class="inline"><input name="max" size="2" inputmode="numeric" placeholder="{{ u.max_devices }}"><button>Лимит</button></form>{% endif %}</td>
+    <form method="post" action="{{ admin }}/users/{{ u.id }}/devices" class="inline"><input name="max" size="2" inputmode="numeric" placeholder="{{ u.max_devices }}"><button>Лимит</button></form>
+    {% for d in devices.get(u.id, []) %}<div class="muted">{{ d.name or "устройство" }} ({{ d.platform or "?" }}) · {{ fmt_time(d.last_seen) }}
+      <form method="post" action="{{ admin }}/users/{{ u.id }}/devices/{{ d.id }}/delete" class="inline" onsubmit="return confirm('Отключить это устройство?')"><button class="link">Отключить</button></form></div>{% endfor %}{% endif %}</td>
   <td>{{ u.note }}</td>
   <td class="actions">
     <form method="post" action="{{ admin }}/users/{{ u.id }}/toggle"><button>{{ "Выключить" if u.enabled else "Включить" }}</button></form>

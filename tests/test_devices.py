@@ -106,3 +106,30 @@ def test_stats_from_devices_sum_per_user():
     text = json.dumps({"stat": [{"name": "user>>>bob#3>>>traffic>>>downlink", "value": "10"},
                                 {"name": "user>>>bob>>>traffic>>>downlink", "value": "5"}]})
     assert parse_stats(text) == {"bob": [0, 15]}
+
+
+def test_admin_disconnects_one_device(admin, client, app, runner):
+    create(admin, username="dev8", password="pass123")
+    u = app.state.db.by_username("dev8")
+    phone = login(client, "dev8", "dev8-phone-0001")
+    pc = login(client, "dev8", "dev8-pc-000001", "windows")
+    page = admin.get("/adm/").text
+    assert "windows-test (windows)" in page and "android-test (android)" in page
+    pc_dev = next(d for d in app.state.db.devices(u.id) if d.platform == "windows")
+    admin.post(f"/adm/users/{u.id}/devices/{pc_dev.id}/delete")
+    assert profile_status(client, pc["token"]) == 401 and profile_status(client, phone["token"]) == 200
+    assert pc["profile"]["server"]["uuid"] not in xray_clients(runner)
+
+
+def test_admin_api_device_list_and_delete(client):
+    body = client.post("/api/login", json={"username": ADMIN[0], "password": ADMIN[1]}).json()
+    h = {"authorization": f"Bearer {body['admin_token']}"}
+    created = client.post("/api/admin/users", json={"username": "dev9"}, headers=h).json()
+    uid, pw = created["user"]["id"], created["password"]
+    login(client, "dev9", "dev9-phone-0001", password=pw)
+    users = client.get("/api/admin/users", headers=h).json()["users"]
+    devs = next(x for x in users if x["id"] == uid)["device_list"]
+    assert len(devs) == 1 and devs[0]["platform"] == "android" and devs[0]["name"] == "android-test"
+    r = client.delete(f"/api/admin/users/{uid}/devices/{devs[0]['id']}", headers=h).json()
+    assert r["user"]["devices"] == 0 and r["user"]["device_list"] == []
+    assert client.delete(f"/api/admin/users/{uid}/devices/{devs[0]['id']}", headers=h).status_code == 404

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voozduh.vpn.AdminDevice
 import com.voozduh.vpn.AdminUser
 
 /** Управление пользователями в приложении (только для админа). */
@@ -56,6 +57,7 @@ fun AdminScreen(
     onRotate: (AdminUser) -> Unit,
     onTrusted: (AdminUser) -> Unit,
     onDevices: (AdminUser, Int) -> Unit,
+    onDeleteDevice: (AdminUser, AdminDevice) -> Unit,
     onDelete: (AdminUser) -> Unit,
     onShare: (username: String, password: String) -> Unit,
     onIssuedDismiss: () -> Unit,
@@ -121,6 +123,12 @@ fun AdminScreen(
                     Action("Продлить на 30 дней") { close(); onExpiry(u, 30) }
                     Action("Сделать бессрочным") { close(); onExpiry(u, null) }
                     if (!u.trusted) Action("Лимит устройств: ${u.maxDevices}") { close(); limitFor = u }
+                    for (d in u.deviceList) {
+                        val label = "${d.name.ifBlank { "устройство" }} (${platformName(d.platform)}) · ${formatDateTime(d.lastSeen)}"
+                        Action("Отключить: $label") {
+                            close(); confirm = "Отключить у ${u.username} устройство «$label»?" to { onDeleteDevice(u, d) }
+                        }
+                    }
                     if (u.trusted) Action("Запретить ссылки iPhone (отключит его устройства)") {
                         close(); confirm = "Запретить ${u.username} ссылки? Ключи перевыпустятся, останется только приложение на одном устройстве." to { onTrusted(u) }
                     } else Action("Разрешить ссылки для iPhone и любые устройства") { close(); onTrusted(u) }
@@ -262,4 +270,10 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (String, String, I
         },
         dismiss = { DialogButton("Отмена", Palette.Muted, onClick = onDismiss) },
     )
+}
+
+private fun platformName(p: String) = when (p) {
+    "android" -> "Android"
+    "windows" -> "Windows"
+    else -> p.ifBlank { "?" }
 }

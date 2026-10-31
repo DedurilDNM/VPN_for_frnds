@@ -82,7 +82,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     win_meta_path = s.data_dir / "app" / "voozduh-windows.json"
     admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
-    tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes)
+    tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes,
+                           fmt_time=links.fmt_time)
 
     def sync() -> None:
         try:
@@ -406,7 +407,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     def user_json(u, traffic: dict | None = None) -> dict:
         d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
              "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted,
-             "max_devices": u.max_devices, "devices": len(db.devices(u.id))}
+             "max_devices": u.max_devices, "devices": len(devs := db.devices(u.id)),
+             "device_list": [{"id": d.id, "platform": d.platform, "name": d.name, "last_seen": d.last_seen} for d in devs]}
         if traffic is not None:
             d["traffic_month"] = traffic["month"].get(u.id, 0)
             d["traffic_total"] = traffic["total"].get(u.id, 0)
@@ -491,6 +493,14 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     def api_admin_devices(request: Request, user_id: int, body: DevicesIn):
         u = api_user(request, user_id)
         db.set_max_devices(u.id, check_max_devices(body.max))
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
+    @app.delete("/api/admin/users/{user_id}/devices/{device_pk}")
+    def api_admin_device_delete(request: Request, user_id: int, device_pk: int):
+        u = api_user(request, user_id)
+        if not db.delete_device(u.id, device_pk):
+            raise HTTPException(404, "Устройство не найдено")
         sync()
         return {"user": user_json(db.get(u.id))}
 
@@ -716,6 +726,15 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         db.set_max_devices(u.id, n)
         sync()
         flash(request, f"{u.username}: до {n} устройств")
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/devices/{device_pk}/delete")
+    def admin_device_delete(request: Request, user_id: int, device_pk: int):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        if db.delete_device(u.id, device_pk):
+            sync()
+            flash(request, f"{u.username}: устройство отключено")
         return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/trusted")
