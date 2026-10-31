@@ -5,6 +5,22 @@ plugins {
 }
 
 val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
+val appVersionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+val appVersionName = (findProperty("versionName") as String?) ?: "1.0"
+
+// Номер версии внутри APK (assets/voozduh-version.json): панель читает его при загрузке APK
+// и предлагает приложениям «Обновить».
+val versionAssetsDir = layout.buildDirectory.dir("generated/version-assets")
+val writeVersionAsset by tasks.registering {
+    inputs.property("code", appVersionCode)
+    inputs.property("name", appVersionName)
+    outputs.dir(versionAssetsDir)
+    doLast {
+        val f = versionAssetsDir.get().file("voozduh-version.json").asFile
+        f.parentFile.mkdirs()
+        f.writeText("""{"code":$appVersionCode,"name":"$appVersionName"}""")
+    }
+}
 
 android {
     namespace = "com.voozduh.vpn"
@@ -14,8 +30,8 @@ android {
         applicationId = "com.voozduh.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("versionName") as String?) ?: "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         // Адрес панели по умолчанию (можно поменять на экране входа): -PpanelUrl=https://x.sslip.io:8443
         buildConfigField("String", "PANEL_URL", "\"${findProperty("panelUrl") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -49,7 +65,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs { useLegacyPackaging = true } } // сжатые .so -> APK меньше
+    sourceSets["main"].assets.srcDir(versionAssetsDir)
 }
+
+tasks.named("preBuild") { dependsOn(writeVersionAsset) }
 
 dependencies {
     implementation(files("libs/xraycore.aar"))

@@ -1,14 +1,19 @@
 package com.voozduh.vpn
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -48,6 +53,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 save(api.baseUrl, r.token, r.profile)
                 store.adminToken = r.adminToken
                 isAdmin = r.adminToken != null
+                checkUpdate()
             } catch (e: ApiException) {
                 error = e.message
             } finally {
@@ -92,8 +98,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (store.token != token) return@launch // за время запроса вышли или вошли заново
                 store.profile = p
                 profile = p
+                checkUpdate()
             } catch (e: ApiException) {
                 if (e.code == 401 && store.token == token) logout()
+            }
+        }
+    }
+
+    // ---------- обновление приложения ----------
+    /** Новая версия на сервере (админ загрузил APK с большим номером) — показать «Обновить». */
+    var update by mutableStateOf<AppVersion?>(null)
+        private set
+    /** Доля скачивания 0..1; null — не качаем. */
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateError by mutableStateOf<String?>(null)
+        private set
+
+    fun checkUpdate() {
+        val token = store.token ?: return
+        viewModelScope.launch {
+            val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token) } }.getOrNull()
+            update = v?.takeIf { it.code > BuildConfig.VERSION_CODE }
+        }
+    }
+
+    /** Скачивает новую версию и открывает системную установку поверх текущей. */
+    fun startUpdate() {
+        val v = update ?: return
+        val token = store.token ?: return
+        if (updateProgress != null) return
+        val app = getApplication<Application>()
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            // один раз: Android спрашивает, можно ли VOOZDUH устанавливать приложения
+            app.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            updateError = "Разреши установку из VOOZDUH и нажми «Обновить» ещё раз"
+            return
+        }
+        updateError = null
+        updateProgress = 0f
+        viewModelScope.launch {
+            try {
+                val file = File(app.cacheDir, "updates/voozduh.apk")
+                var shown = -1
+                withContext(Dispatchers.IO) {
+                    PanelApi(store.server).downloadApk(token, v, file) { p ->
+                        val pct = (p * 100).toInt()
+                        if (pct != shown) { shown = pct; updateProgress = p } // не дёргаем UI на каждый блок
+                    }
+                }
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.updates", file)
+                app.startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: ApiException) {
+                updateError = e.message
+            } catch (e: Exception) {
+                updateError = "Не удалось открыть установку: ${e.message}"
+            } finally {
+                updateProgress = null
             }
         }
     }

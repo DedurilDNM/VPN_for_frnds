@@ -188,6 +188,8 @@ jobs:
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk)
           ls -la "$APK"
+          # номер версии внутри APK — по нему панель предлагает приложениям обновиться
+          unzip -p "$APK" assets/voozduh-version.json | tee /dev/stderr | grep -q '"code":${{ github.run_number }}'
           unzip -l "$APK" | grep -E "\.so$|classes.dex" || true
           cp "$APK" VOOZDUH-VPN.apk
       - uses: actions/upload-artifact@v4

@@ -3,10 +3,12 @@ import contextlib
 import hashlib
 import hmac
 import io
+import json
 import os
 import logging
 import re
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -64,6 +66,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
                   if s.xray_enabled else NullRunner())
     limiter = RateLimiter(limit=5, window=60)
     apk_path = s.data_dir / "app" / "voozduh.apk"
+    apk_meta_path = s.data_dir / "app" / "voozduh.json"
     admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes)
@@ -211,9 +214,36 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return FileResponse(apk_path, media_type="application/vnd.android.package-archive",
                             filename="VOOZDUH-VPN.apk")
 
+    # ---------- версия APK (для кнопки «Обновить» в приложении) ----------
+    def build_apk_meta(path: Path) -> dict:
+        """Номер версии CI кладёт в assets/voozduh-version.json; у старых сборок его нет -> code 0."""
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            while chunk := f.read(1024 * 1024):
+                h.update(chunk)
+        try:
+            with zipfile.ZipFile(path) as z:
+                v = json.loads(z.read("assets/voozduh-version.json"))
+            code, name = int(v["code"]), str(v["name"])[:32]
+        except (KeyError, ValueError, TypeError, zipfile.BadZipFile):
+            code, name = 0, ""
+        return {"version_code": code, "version_name": name, "size": path.stat().st_size, "sha256": h.hexdigest()}
+
+    def apk_meta() -> dict | None:
+        if not apk_path.exists():
+            return None
+        if not apk_meta_path.exists():  # APK загружен до появления метаданных
+            apk_meta_path.write_text(json.dumps(build_apk_meta(apk_path)))
+        return json.loads(apk_meta_path.read_text())
+
     # ---------- API для Android-приложения ----------
     def api_error(code: int, msg: str) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
+
+    def bearer_user(request: Request):
+        auth = request.headers.get("authorization", "")
+        token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
+        return db.by_token(token) if token else None
 
     @app.post("/api/login")
     def api_login(request: Request, body: LoginIn):
@@ -237,12 +267,27 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     @app.get("/api/profile")
     def api_profile(request: Request):
-        auth = request.headers.get("authorization", "")
-        token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
-        u = db.by_token(token) if token else None
+        u = bearer_user(request)
         if not u:
             return api_error(401, "Сессия недействительна, войдите заново")
         return links.profile(u, s, keys)
+
+    @app.get("/api/app/version")
+    def api_app_version(request: Request):
+        if not bearer_user(request):
+            return api_error(401, "Сессия недействительна, войдите заново")
+        meta = apk_meta()
+        if not meta:
+            return api_error(404, "Приложение не загружено")
+        return meta
+
+    @app.get("/api/app.apk")
+    def api_app_apk(request: Request):
+        if not bearer_user(request):
+            return api_error(401, "Сессия недействительна, войдите заново")
+        if not apk_path.exists():
+            return api_error(404, "Приложение не загружено")
+        return FileResponse(apk_path, media_type="application/vnd.android.package-archive", filename="VOOZDUH-VPN.apk")
 
     # ---------- API админки для приложения ----------
     def admin_fingerprint() -> str:
@@ -393,7 +438,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
             "panel_url": s.panel_url, "traffic": traffic_view(),
-            "apk": apk_path.stat() if apk_path.exists() else None,
+            "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(),
         })
 
     @app.post(A + "/app")
@@ -416,8 +461,22 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
                     flash(request, "APK слишком большой")
                     return redirect(A + "/")
                 f.write(chunk)
+        try:
+            meta = build_apk_meta(tmp)
+        except OSError:
+            meta = None
+        if meta is None or not zipfile.is_zipfile(tmp):
+            tmp.unlink(missing_ok=True)
+            flash(request, "Это не APK")
+            return redirect(A + "/")
         tmp.replace(apk_path)
-        flash(request, f"APK загружен ({size // 1024 // 1024} МБ)")
+        apk_meta_path.write_text(json.dumps(meta))
+        if meta["version_code"]:
+            flash(request, f"APK загружен: версия {meta['version_name']} ({size // 1024 // 1024} МБ). "
+                           "Приложения предложат обновиться.")
+        else:
+            flash(request, f"APK загружен ({size // 1024 // 1024} МБ), но без номера версии — "
+                           "кнопки «Обновить» в приложениях не будет.")
         return redirect(A + "/")
 
     def parse_days(days: str) -> int | None:

@@ -38,6 +38,9 @@ data class AdminUser(
 /** Список пользователей + трафик всего сервера (включая удалённых). */
 data class AdminOverview(val users: List<AdminUser>, val trafficMonth: Long, val trafficTotal: Long)
 
+/** Версия APK, загруженного админом в панель. */
+data class AppVersion(val code: Int, val name: String, val size: Long, val sha256: String)
+
 /** Результат действия админа: пользователь и (если выдан) новый пароль. */
 data class AdminResult(val user: AdminUser?, val password: String?)
 
@@ -103,6 +106,56 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
 
     fun profile(token: String): Profile =
         request("GET", "/api/profile", token = token).let { parse { Profile.fromJson(it) } }
+
+    // ---------- обновление приложения ----------
+    /** Версия APK на сервере; null — админ ещё не загрузил приложение. */
+    fun appVersion(token: String): AppVersion? = try {
+        request("GET", "/api/app/version", token = token).let { o ->
+            parse { AppVersion(o.getInt("version_code"), o.getString("version_name"), o.getLong("size"), o.getString("sha256")) }
+        }
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** Скачивает APK в [dest] и сверяет SHA-256. onProgress — доля 0..1. */
+    fun downloadApk(token: String, v: AppVersion, dest: java.io.File, onProgress: (Float) -> Unit) {
+        val conn = URL("$baseUrl/api/app.apk").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = 60_000
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            val code = conn.responseCode
+            if (code !in 200..299) throw ApiException(code, "Не удалось скачать обновление ($code)")
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            dest.parentFile?.mkdirs()
+            var done = 0L
+            conn.inputStream.use { input ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        md.update(buf, 0, n)
+                        done += n
+                        if (v.size > 0) onProgress((done.toFloat() / v.size).coerceAtMost(1f))
+                    }
+                }
+            }
+            val hex = md.digest().joinToString("") { "%02x".format(it) }
+            if (!hex.equals(v.sha256, ignoreCase = true)) {
+                dest.delete()
+                throw ApiException(0, "Файл обновления повреждён, попробуй ещё раз")
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            dest.delete()
+            throw ApiException(0, "Нет связи с сервером")
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     private inline fun <T> parse(block: () -> T): T = try {
         block()

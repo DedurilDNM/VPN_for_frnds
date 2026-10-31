@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voozduh.vpn.AppVersion
+import com.voozduh.vpn.BuildConfig
 import com.voozduh.vpn.Demo
 import com.voozduh.vpn.Profile
 import com.voozduh.vpn.VpnStatus
@@ -264,6 +266,10 @@ fun HomeScreen(
     onToggle: () -> Unit,
     onLogout: () -> Unit,
     onAdmin: (() -> Unit)? = null,   // только для админа
+    update: AppVersion? = null,
+    updateProgress: Float? = null,
+    updateError: String? = null,
+    onUpdate: () -> Unit = {},
 ) {
     val connected = status is VpnStatus.Connected && profile.active
     val band by animateColorAsState(if (connected) Palette.Red else Palette.Ink, tween(500), label = "band")
@@ -283,6 +289,10 @@ fun HomeScreen(
                 TextButton(onClick = onLogout) { Text("Выйти", color = Palette.Ink) }
             }
             Caption("ЧАСТНАЯ СЕТЬ")
+            if (update != null) {
+                Spacer(Modifier.height(12.dp))
+                UpdateBanner(update, updateProgress, updateError, onUpdate)
+            }
 
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -298,10 +308,36 @@ fun HomeScreen(
                     HorizontalDivider(color = Palette.Ink)
                     InfoRow("Доступ до", profile.expiresAt?.let { formatDate(it) } ?: "бессрочно")
                     HorizontalDivider(color = Palette.Ink)
-                    InfoRow("Протокол", "VLESS · Reality")
+                    InfoRow("Версия", BuildConfig.VERSION_NAME)
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** «Есть новая версия» + кнопка; во время скачивания — проценты. */
+@Composable
+private fun UpdateBanner(v: AppVersion, progress: Float?, error: String?, onUpdate: () -> Unit) {
+    PosterCard(Modifier.fillMaxWidth(), padding = 14.dp) {
+        Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Caption("ОБНОВЛЕНИЕ")
+                    Text("Версия ${v.name}", color = Palette.Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                }
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(if (progress == null) Palette.Red else Palette.Faded)
+                        .clickable(enabled = progress == null, onClick = onUpdate)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Display(if (progress == null) "ОБНОВИТЬ" else "${(progress * 100).toInt()}%", 22.sp, Palette.Paper)
+                }
+            }
+            if (error != null) Text(error, color = Palette.Red, fontSize = 14.sp)
         }
     }
 }

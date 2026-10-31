@@ -186,12 +186,22 @@ def test_api_login_rate_limit(client):
     assert client.post("/api/login", json={"username": "x1", "password": "y"}).status_code == 429
 
 
+def make_apk(version: dict | None) -> bytes:
+    import io, json, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("AndroidManifest.xml", b"\0" * 64)
+        if version is not None:
+            z.writestr("assets/voozduh-version.json", json.dumps(version))
+    return buf.getvalue()
+
+
 def test_apk_upload_and_download(admin, client, app, settings):
     create(admin, username="apkuser", password="pass123")
     assert admin.get("/app.apk").status_code == 401  # админ-сессия ≠ пользователь
     admin.post("/adm/app", files={"file": ("x.apk", b"not a zip", "application/octet-stream")})
     assert "Это не APK" in admin.get("/adm/").text
-    apk = b"PK\x03\x04" + b"\0" * 2048
+    apk = make_apk(None)  # старая сборка без номера версии
     assert admin.post("/adm/app", files={"file": ("x.apk", apk, "application/octet-stream")}).status_code == 303
     assert "APK загружен" in admin.get("/adm/").text
     assert (settings.data_dir / "app" / "voozduh.apk").read_bytes() == apk
@@ -236,3 +246,29 @@ def test_oversized_credentials_rejected_without_growing_limiter(client):
     assert client.post("/api/login", json={"username": "u1", "password": big}).status_code == 401
     r = client.post("/login", data={"username": big, "password": "y"})
     assert r.status_code == 303
+
+
+def test_app_update_api(admin, client):
+    import hashlib
+    tok = client.post("/api/login", json={"username": "upd1", "password": "x"})  # нет такого
+    assert tok.status_code == 401
+    create(admin, username="upd1", password="pass123")
+    token = client.post("/api/login", json={"username": "upd1", "password": "pass123"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/app/version", headers=h).status_code == 404  # APK ещё не загружен
+    assert client.get("/api/app/version").status_code == 401
+
+    apk = make_apk({"code": 42, "name": "1.0.42"})
+    admin.post("/adm/app", files={"file": ("x.apk", apk, "application/octet-stream")})
+    page = admin.get("/adm/").text
+    assert "версия 1.0.42" in page and "Приложения предложат обновиться" in page
+    v = client.get("/api/app/version", headers=h).json()
+    assert v == {"version_code": 42, "version_name": "1.0.42", "size": len(apk), "sha256": hashlib.sha256(apk).hexdigest()}
+    r = client.get("/api/app.apk", headers=h)
+    assert r.status_code == 200 and r.content == apk
+    assert client.get("/api/app.apk", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_apk_without_version_warns(admin):
+    admin.post("/adm/app", files={"file": ("x.apk", make_apk(None), "application/octet-stream")})
+    assert "без номера версии" in admin.get("/adm/").text
