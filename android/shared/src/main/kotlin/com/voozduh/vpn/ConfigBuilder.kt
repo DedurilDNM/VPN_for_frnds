@@ -3,7 +3,7 @@ package com.voozduh.vpn
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Конфиг Xray-core: TUN (fd от VpnService) -> VLESS+Reality (XHTTP или TCP+Vision). Локальные сети — напрямую. */
+/** Конфиг Xray-core: вход (TUN на Android / прокси на Windows) -> VLESS+Reality (XHTTP или TCP+Vision). Локальные сети — напрямую. */
 object ConfigBuilder {
     const val TUN_ADDRESS4 = "172.19.0.1"
     const val TUN_ADDRESS6 = "fdfe:dcba:9876::1"
@@ -15,14 +15,30 @@ object ConfigBuilder {
         "169.254.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10", "::1/128",
     )
 
+    private fun sniffing() = JSONObject().put("enabled", true)
+        .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+
+    /** Android: вход — TUN (fd от VpnService). */
     fun build(s: Server): String {
         val tun = JSONObject()
             .put("tag", "tun-in")
             .put("port", 0)
             .put("protocol", "tun")
             .put("settings", JSONObject().put("name", "xray0").put("MTU", MTU))
-            .put("sniffing", JSONObject().put("enabled", true)
-                .put("destOverride", JSONArray().put("http").put("tls").put("quic")))
+            .put("sniffing", sniffing())
+        return build(s, JSONArray().put(tun))
+    }
+
+    /** Windows: локальные SOCKS и HTTP (системный прокси) — только 127.0.0.1. */
+    fun buildProxy(s: Server, socksPort: Int, httpPort: Int): String {
+        val socks = JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", socksPort)
+            .put("protocol", "socks").put("settings", JSONObject().put("udp", true)).put("sniffing", sniffing())
+        val http = JSONObject().put("tag", "http-in").put("listen", "127.0.0.1").put("port", httpPort)
+            .put("protocol", "http").put("sniffing", sniffing())
+        return build(s, JSONArray().put(socks).put(http))
+    }
+
+    private fun build(s: Server, inbounds: JSONArray): String {
 
         val reality = JSONObject()
             .put("serverName", s.sni)
@@ -61,7 +77,7 @@ object ConfigBuilder {
 
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
-            .put("inbounds", JSONArray().put(tun))
+            .put("inbounds", inbounds)
             .put("outbounds", JSONArray()
                 .put(proxy)
                 .put(JSONObject().put("tag", FRAGMENT_TAG).put("protocol", "freedom")

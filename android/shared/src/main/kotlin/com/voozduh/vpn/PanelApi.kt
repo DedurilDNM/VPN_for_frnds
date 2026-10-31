@@ -120,9 +120,10 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
         request("GET", "/api/profile", token = token).let { parse { Profile.fromJson(it) } }
 
     // ---------- обновление приложения ----------
-    /** Версия APK на сервере; null — админ ещё не загрузил приложение. */
-    fun appVersion(token: String): AppVersion? = try {
-        request("GET", "/api/app/version", token = token).let { o ->
+    /** Версия приложения на сервере (android — APK, windows — установщик); null — админ ещё не загрузил. */
+    fun appVersion(token: String, platform: String = "android"): AppVersion? = try {
+        val q = if (platform == "android") "" else "?platform=$platform"
+        request("GET", "/api/app/version$q", token = token).let { o ->
             parse { AppVersion(o.getInt("version_code"), o.getString("version_name"), o.getLong("size"), o.getString("sha256")) }
         }
     } catch (e: ApiException) {
@@ -130,8 +131,15 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     }
 
     /** Скачивает APK в [dest] и сверяет SHA-256. onProgress — доля 0..1. */
-    fun downloadApk(token: String, v: AppVersion, dest: java.io.File, onProgress: (Float) -> Unit) {
-        val conn = URL("$baseUrl/api/app.apk").openConnection() as HttpURLConnection
+    fun downloadApk(token: String, v: AppVersion, dest: java.io.File, onProgress: (Float) -> Unit) =
+        download("/api/app.apk", token, v, dest, onProgress)
+
+    /** Установщик для Windows. */
+    fun downloadWindows(token: String, v: AppVersion, dest: java.io.File, onProgress: (Float) -> Unit) =
+        download("/api/app/windows.exe", token, v, dest, onProgress)
+
+    private fun download(path: String, token: String, v: AppVersion, dest: java.io.File, onProgress: (Float) -> Unit) {
+        val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = timeoutMs
             conn.readTimeout = 60_000

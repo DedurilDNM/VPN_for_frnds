@@ -1,0 +1,52 @@
+package com.voozduh.desktop
+
+import com.voozduh.vpn.Profile
+import org.json.JSONObject
+import java.io.File
+import java.util.Properties
+import java.util.UUID
+
+/** Настройки и вход — в %APPDATA%\VOOZDUH\store.properties (только для текущего пользователя Windows). */
+class Store(val dir: File = defaultDir()) {
+    private val file = File(dir, "store.properties")
+    private val props = Properties().also { p -> if (file.exists()) file.inputStream().use(p::load) }
+
+    private fun get(key: String): String? = props.getProperty(key)
+    private fun set(key: String, value: String?) {
+        if (value == null) props.remove(key) else props.setProperty(key, value)
+        dir.mkdirs()
+        file.outputStream().use { props.store(it, "VOOZDUH") }
+    }
+
+    var server: String
+        get() = get("server") ?: BuildInfo.panelUrl
+        set(v) = set("server", v)
+
+    var token: String?
+        get() = get("token")
+        set(v) = set("token", v)
+
+    var profile: Profile?
+        get() = get("profile")?.let { runCatching { Profile.fromJson(JSONObject(it)) }.getOrNull() }
+        set(v) = set("profile", v?.toJson()?.toString())
+
+    var adminToken: String?
+        get() = get("admin_token")
+        set(v) = set("admin_token", v)
+
+    /** Случайный id этой установки — сервер считает по нему устройства. */
+    val deviceId: String
+        get() = get("device_id") ?: UUID.randomUUID().toString().also { set("device_id", it) }
+
+    fun logout() {
+        props.remove("token"); props.remove("profile"); props.remove("admin_token")
+        set("token", null)
+    }
+
+    companion object {
+        fun defaultDir(): File {
+            val appData = System.getenv("APPDATA")
+            return if (appData != null) File(appData, "VOOZDUH") else File(System.getProperty("user.home"), ".voozduh")
+        }
+    }
+}

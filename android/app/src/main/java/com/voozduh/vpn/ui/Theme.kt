@@ -11,16 +11,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.voozduh.vpn.R
 
-/** Агитплакат: бумага, чёрная краска, один красный. */
-object Palette {
-    val Paper = Color(0xFFECE2CB)
-    val Ink = Color(0xFF111111)
-    val Red = Color(0xFFC1272D)
-    val Muted = Color(0xFF5C5346)
-    val Faded = Color(0xFFBDB29A)   // неактивное
-    val Error = Red
-}
-
+/** Шрифты из res/font (на Windows — свой Theme.kt с теми же именами). */
 object Fonts {
     /** Заголовки: узкий плакатный гротеск. */
     val Display = FontFamily(Font(R.font.sofia_extra_condensed_black, FontWeight.Black))

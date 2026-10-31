@@ -66,6 +66,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs { useLegacyPackaging = true } } // сжатые .so -> APK меньше
     sourceSets["main"].assets.srcDir(versionAssetsDir)
+    // общий с Windows-приложением код: API панели, профиль, конфиг Xray
+    sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
+    sourceSets["main"].java.srcDir("../shared-ui/src/main/kotlin")  // общие экраны (Compose)
 }
 
 tasks.named("preBuild") { dependsOn(writeVersionAsset) }

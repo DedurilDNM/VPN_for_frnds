@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voozduh.vpn.AppVersion
-import com.voozduh.vpn.BuildConfig
 import com.voozduh.vpn.Demo
 import com.voozduh.vpn.Profile
 import com.voozduh.vpn.VpnStatus
@@ -270,6 +269,7 @@ fun HomeScreen(
     updateProgress: Float? = null,
     updateError: String? = null,
     onUpdate: () -> Unit = {},
+    version: String = "",
 ) {
     val connected = status is VpnStatus.Connected && profile.active
     val band by animateColorAsState(if (connected) Palette.Red else Palette.Ink, tween(500), label = "band")
@@ -308,7 +308,7 @@ fun HomeScreen(
                     HorizontalDivider(color = Palette.Ink)
                     InfoRow("Доступ до", profile.expiresAt?.let { formatDate(it) } ?: "бессрочно")
                     HorizontalDivider(color = Palette.Ink)
-                    InfoRow("Версия", BuildConfig.VERSION_NAME)
+                    InfoRow("Версия", version)
                 }
             }
             Spacer(Modifier.height(8.dp))

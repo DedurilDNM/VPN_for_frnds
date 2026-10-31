@@ -7,6 +7,7 @@ import json
 import os
 import logging
 import re
+import shutil
 import time
 import zipfile
 from contextlib import asynccontextmanager
@@ -76,6 +77,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     limiter = RateLimiter(limit=5, window=60)
     apk_path = s.data_dir / "app" / "voozduh.apk"
     apk_meta_path = s.data_dir / "app" / "voozduh.json"
+    win_path = s.data_dir / "app" / "voozduh-windows.exe"         # установщик Windows-приложения
+    win_meta_path = s.data_dir / "app" / "voozduh-windows.json"
     admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes)
@@ -174,7 +177,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             return tpl.TemplateResponse(request, "login.html", {"error": pop_flash(request)})
         # ссылки (подписка, Happ/v2RayTun, вход одной кнопкой) — только проверенным: их можно размножить
         return tpl.TemplateResponse(request, "cabinet.html", {
-            "u": u, "has_apk": apk_path.exists(),
+            "u": u, "has_apk": apk_path.exists(), "has_windows": windows_meta() is not None,
             "sub_url": links.sub_url(u, s) if u.trusted else None,
             "deep": links.deep_links(u, s) if u.trusted else {},
             "app_link": links.app_link(u, s) if u.trusted else None,
@@ -246,6 +249,33 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         except (KeyError, ValueError, TypeError, zipfile.BadZipFile):
             code, name = 0, ""
         return {"version_code": code, "version_name": name, "size": path.stat().st_size, "sha256": h.hexdigest()}
+
+    def file_meta(path: Path, code: int, name: str) -> dict:
+        h = hashlib.sha256()
+        with path.open("rb") as f:
+            while chunk := f.read(1024 * 1024):
+                h.update(chunk)
+        return {"version_code": code, "version_name": name, "size": path.stat().st_size, "sha256": h.hexdigest()}
+
+    def extract_windows(path: Path) -> tuple[Path, dict] | None:
+        """Сборка Windows из CI: zip с установщиком .exe и voozduh-version.json {"platform": "windows"}."""
+        try:
+            with zipfile.ZipFile(path) as z:
+                v = json.loads(z.read("voozduh-version.json"))
+                if v.get("platform") != "windows":
+                    return None
+                exes = [n for n in z.namelist() if n.lower().endswith(".exe") and "/" not in n.strip("/")]
+                if len(exes) != 1:
+                    return None
+                out = win_path.with_suffix(".tmp")
+                with z.open(exes[0]) as src, out.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            return out, file_meta(out, int(v["code"]), str(v["name"])[:32])
+        except (KeyError, ValueError, TypeError, zipfile.BadZipFile):
+            return None
+
+    def windows_meta() -> dict | None:
+        return json.loads(win_meta_path.read_text()) if win_path.exists() and win_meta_path.exists() else None
 
     def apk_meta() -> dict | None:
         if not apk_path.exists():
@@ -321,13 +351,29 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return links.profile(u, s, keys, uuid=d.uuid if d else None)
 
     @app.get("/api/app/version")
-    def api_app_version(request: Request):
+    def api_app_version(request: Request, platform: str = "android"):
         if not bearer_user(request):
             return api_error(401, "Сессия недействительна, войдите заново")
-        meta = apk_meta()
+        meta = windows_meta() if platform == "windows" else apk_meta()
         if not meta:
             return api_error(404, "Приложение не загружено")
         return meta
+
+    @app.get("/api/app/windows.exe")
+    def api_app_windows(request: Request):
+        if not bearer_user(request):
+            return api_error(401, "Сессия недействительна, войдите заново")
+        if not windows_meta():
+            return api_error(404, "Приложение не загружено")
+        return FileResponse(win_path, media_type="application/octet-stream", filename="VOOZDUH-Setup.exe")
+
+    @app.get("/app-windows.exe")
+    def download_windows(request: Request):
+        if not current_user(request):
+            raise HTTPException(401)
+        if not windows_meta():
+            raise HTTPException(404)
+        return FileResponse(win_path, media_type="application/octet-stream", filename="VOOZDUH-Setup.exe")
 
     @app.get("/api/app.apk")
     def api_app_apk(request: Request):
@@ -507,7 +553,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
             "panel_url": s.panel_url, "traffic": traffic_view(), "devices": db.all_devices(),
-            "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(),
+            "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(), "win_meta": windows_meta(),
         })
 
     @app.post(A + "/app")
@@ -527,9 +573,18 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
                 if size > MAX_APK:
                     f.close()
                     tmp.unlink()
-                    flash(request, "APK слишком большой")
+                    flash(request, "Файл слишком большой")
                     return redirect(A + "/")
                 f.write(chunk)
+        win = extract_windows(tmp) if zipfile.is_zipfile(tmp) else None
+        if win:  # сборка для Windows (zip из CI): кладём установщик
+            exe, meta = win
+            tmp.unlink(missing_ok=True)
+            exe.replace(win_path)
+            win_meta_path.write_text(json.dumps(meta))
+            flash(request, f"Windows-приложение загружено: версия {meta['version_name']} "
+                           f"({meta['size'] // 1024 // 1024} МБ). Приложения на ПК предложат обновиться.")
+            return redirect(A + "/")
         try:
             meta = build_apk_meta(tmp)
         except OSError:

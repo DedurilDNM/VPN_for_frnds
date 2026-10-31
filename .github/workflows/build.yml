@@ -143,6 +143,7 @@ jobs:
           PANEL_TEST_ADMIN_PASS: ci-admin-pass
           E2E_PROFILE: /tmp/profile.json
           E2E_CONFIG_OUT: /tmp/app-config.json
+          E2E_DESKTOP_CONFIG_OUT: /tmp/desktop-config.json
         run: >
           gradle --no-daemon testReleaseUnitTest assembleRelease
           -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
@@ -156,6 +157,13 @@ jobs:
       - name: E2E tunnel probe (app watchdog) through the real server
         working-directory: android/xraycore
         run: XRAY_E2E_CONFIG=/tmp/app-config.json go test -count=1 -run TestProbeE2E -v .
+      - name: E2E Windows-app config (HTTP proxy, as the system proxy on Windows) through the real server
+        run: |
+          /tmp/xray-client run -c /tmp/desktop-config.json > /tmp/desktop-xray.log 2>&1 & P=$!
+          for i in $(seq 20); do nc -z 127.0.0.1 2091 && break; sleep 0.5; done
+          curl -fsS --max-time 20 -x http://127.0.0.1:2091 https://www.cloudflare.com/cdn-cgi/trace | tee /tmp/dtrace
+          kill $P
+          grep -q '^ip=' /tmp/dtrace
       - name: Traffic accounting (real xray stats API -> panel)
         run: |
           TOK=$(curl -fs -H 'content-type: application/json' -d '{"username":"admin","password":"ci-admin-pass"}' \
@@ -211,3 +219,46 @@ jobs:
         with:
           name: VOOZDUH-VPN-apk
           path: VOOZDUH-VPN.apk
+
+  # ---------- Windows-приложение ----------
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.26", cache: false }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: xray.exe from the same core module as the Android app
+        working-directory: android/xraycore
+        shell: bash
+        run: |
+          go mod tidy
+          go get -tool golang.org/x/mobile/cmd/gobind@$X_MOBILE_VERSION
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../desktop/resources/windows/xray.exe github.com/xtls/xray-core/main
+          ../../desktop/resources/windows/xray.exe version | head -1
+      - name: Tests (store, ports, real xray.exe with the app config)
+        working-directory: desktop
+        env:
+          VOOZDUH_XRAY: ${{ github.workspace }}\desktop\resources\windows\xray.exe
+        run: gradle --no-daemon test -PversionCode=${{ github.run_number }}
+      - name: Installer (per-user, no admin rights)
+        working-directory: desktop
+        run: >
+          gradle --no-daemon packageExe -PversionCode=${{ github.run_number }}
+          -PpanelUrl=${{ vars.PANEL_URL || 'https://135.136.188.105:9443' }}
+      - name: Package for the panel (installer + version)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem desktop/build/compose/binaries/main/exe/*.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item $exe.FullName "pkg/VOOZDUH-1.0.${{ github.run_number }}.exe"
+          Set-Content -Encoding ascii pkg/voozduh-version.json '{"code":${{ github.run_number }},"name":"1.0.${{ github.run_number }}","platform":"windows"}'
+          Compress-Archive -Path pkg/* -DestinationPath VOOZDUH-Windows.zip
+          Get-Item VOOZDUH-Windows.zip | Format-List Name,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOOZDUH-Windows
+          path: VOOZDUH-Windows.zip

@@ -80,4 +80,27 @@ class ConfigBuilderTest {
         val p = Profile.fromJson(JSONObject(File(src).readText()))
         File(out).writeText(ConfigBuilder.build(p.server!!))
     }
+
+    @Test
+    fun desktopProxyConfigListensOnLoopbackOnly() {
+        val cfg = JSONObject(ConfigBuilder.buildProxy(server, 10808, 10809))
+        val ins = cfg.getJSONArray("inbounds")
+        assertEquals(2, ins.length())
+        for (i in 0 until ins.length()) assertEquals("127.0.0.1", ins.getJSONObject(i).getString("listen"))
+        assertEquals("socks", ins.getJSONObject(0).getString("protocol"))
+        assertEquals(10809, ins.getJSONObject(1).getInt("port"))
+        // исходящие и маршрутизация — те же, что на Android
+        val android = JSONObject(ConfigBuilder.build(server))
+        assertEquals(android.getJSONArray("outbounds").toString(), cfg.getJSONArray("outbounds").toString())
+        assertEquals(android.getJSONObject("routing").toString(), cfg.getJSONObject("routing").toString())
+    }
+
+    /** CI e2e: конфиг Windows-приложения (прокси) из того же профиля -> E2E_DESKTOP_CONFIG_OUT. */
+    @Test
+    fun writeDesktopE2eConfig() {
+        val src = System.getenv("E2E_PROFILE") ?: return
+        val out = System.getenv("E2E_DESKTOP_CONFIG_OUT") ?: return
+        val p = Profile.fromJson(JSONObject(java.io.File(src).readText()))
+        java.io.File(out).writeText(ConfigBuilder.buildProxy(p.server!!, 2090, 2091))
+    }
 }

@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
                             profile, status, onToggle = ::toggle, onLogout = vm::logout,
                             onAdmin = if (vm.isAdmin) ({ vm.openAdmin(true) }) else null,
                             update = vm.update, updateProgress = vm.updateProgress, updateError = vm.updateError,
-                            onUpdate = vm::startUpdate,
+                            onUpdate = vm::startUpdate, version = BuildConfig.VERSION_NAME,
                         )
                     }
                 }

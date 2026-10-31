@@ -354,3 +354,37 @@ def test_new_password_kicks_devices(admin, client, app, runner):
     new_uuid = app.state.db.by_username("pw1").uuid
     assert new_uuid in [c["id"] for c in runner.applied[-1]["inbounds"][0]["settings"]["clients"]]
     assert client.post("/api/login", json={"username": "pw1", "password": "newpass1"}).status_code == 200
+
+
+def make_windows_zip(code: int, exe: bytes) -> bytes:
+    import io, json, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"VOOZDUH-1.0.{code}.exe", exe)
+        z.writestr("voozduh-version.json", json.dumps({"code": code, "name": f"1.0.{code}", "platform": "windows"}))
+    return buf.getvalue()
+
+
+def test_windows_build_upload_download_and_update_api(admin, client, app):
+    import hashlib
+    exe = b"MZ" + b"\x90" * 4096
+    r = admin.post("/adm/app", files={"file": ("VOOZDUH-Windows.zip", make_windows_zip(77, exe), "application/zip")})
+    assert r.status_code == 303
+    page = admin.get("/adm/").text
+    assert "Windows-приложение загружено: версия 1.0.77" in page and "Windows: <span class=\"ok\">версия 1.0.77" in page
+    assert not (app.state.settings.data_dir / "app" / "voozduh.apk").exists()  # APK не перезаписан
+
+    create(admin, username="win1", password="pass123")
+    token = client.post("/api/login", json={"username": "win1", "password": "pass123",
+                                            "device_id": "win-device-0001", "platform": "windows"}).json()["token"]
+    h = {"Authorization": f"Bearer {token}"}
+    v = client.get("/api/app/version?platform=windows", headers=h).json()
+    assert v == {"version_code": 77, "version_name": "1.0.77", "size": len(exe), "sha256": hashlib.sha256(exe).hexdigest()}
+    assert client.get("/api/app/version", headers=h).status_code == 404  # APK для Android не загружен
+    assert client.get("/api/app/windows.exe", headers=h).content == exe
+    assert client.get("/api/app/windows.exe").status_code == 401
+
+    admin.post("/adm/logout")
+    client.post("/login", data={"username": "win1", "password": "pass123"})
+    assert "Скачать VOOZDUH для Windows" in client.get("/").text
+    assert client.get("/app-windows.exe").content == exe

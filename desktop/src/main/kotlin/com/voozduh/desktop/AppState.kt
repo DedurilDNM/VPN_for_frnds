@@ -1,0 +1,295 @@
+package com.voozduh.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.voozduh.vpn.AdminUser
+import com.voozduh.vpn.ApiException
+import com.voozduh.vpn.AppVersion
+import com.voozduh.vpn.ConfigBuilder
+import com.voozduh.vpn.Demo
+import com.voozduh.vpn.PanelApi
+import com.voozduh.vpn.Profile
+import com.voozduh.vpn.VpnStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
+
+/** Состояние приложения для Windows — то же, что MainViewModel + XrayVpnService на Android. */
+class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
+    private val core = XrayCore(store.dir)
+    private val proxy = SystemProxy(store.dir)
+    private var httpPort = 0
+    private var socksPort = 0
+    private var watchdog: Job? = null
+
+    var profile by mutableStateOf(store.profile.takeIf { store.token != null })
+        private set
+    var server by mutableStateOf(store.server)
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var status by mutableStateOf<VpnStatus>(VpnStatus.Stopped)
+        private set
+
+    init {
+        runCatching { proxy.recoverAfterCrash() }
+        refresh()
+    }
+
+    // ---------- вход ----------
+    fun login(username: String, password: String) {
+        if (busy) return
+        if (Demo.matches(username, password)) { error = "Демо есть только на телефоне"; return }
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val api = PanelApi(server)
+                val name = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrDefault("Windows")
+                val r = withContext(Dispatchers.IO) { api.login(username.trim(), password, store.deviceId, "windows", name) }
+                store.server = api.baseUrl
+                store.token = r.token
+                store.profile = r.profile
+                store.adminToken = r.adminToken
+                server = api.baseUrl
+                profile = r.profile
+                isAdmin = r.adminToken != null
+                checkUpdate()
+            } catch (e: ApiException) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun refresh() {
+        val token = store.token ?: return
+        scope.launch {
+            try {
+                val p = withContext(Dispatchers.IO) { PanelApi(store.server).profile(token) }
+                if (store.token != token) return@launch
+                store.profile = p
+                profile = p
+                checkUpdate()
+            } catch (e: ApiException) {
+                if (e.code == 401 && store.token == token) {
+                    logout()
+                    error = e.message
+                }
+            }
+        }
+    }
+
+    fun logout() {
+        disconnect()
+        store.logout()
+        profile = null
+        isAdmin = false
+        adminOpen = false
+        adminUsers = emptyList()
+    }
+
+    // ---------- подключение ----------
+    fun toggle() {
+        when (status) {
+            is VpnStatus.Connected, is VpnStatus.Connecting -> disconnect()
+            else -> connect()
+        }
+    }
+
+    private fun connect() {
+        val srv = profile?.server ?: run { status = VpnStatus.Failed("Нет доступа — войди заново"); return }
+        status = VpnStatus.Connecting
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    socksPort = XrayCore.freePort()
+                    httpPort = XrayCore.freePort()
+                    core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort), httpPort)
+                    proxy.enable(httpPort)
+                }
+                status = VpnStatus.Connected(System.currentTimeMillis())
+                startWatchdog()
+            } catch (e: Exception) {
+                withContext(Dispatchers.IO) { shutdownCore() }
+                status = VpnStatus.Failed(e.message ?: e.toString())
+            }
+        }
+    }
+
+    fun disconnect() {
+        watchdog?.cancel()
+        if (status is VpnStatus.Stopped) return
+        status = VpnStatus.Stopping
+        shutdownCore()
+        status = VpnStatus.Stopped
+    }
+
+    /** Выход из приложения: вернуть системный прокси и остановить ядро. */
+    fun shutdown() {
+        watchdog?.cancel()
+        shutdownCore()
+    }
+
+    private fun shutdownCore() {
+        runCatching { proxy.disable() }
+        core.stop()
+    }
+
+    /** Раз в 40 с проба через локальный прокси; две неудачи — проверить доступ, иначе перезапустить ядро. */
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch(Dispatchers.IO) {
+            var fails = 0
+            var probeWorks = false
+            while (isActive) {
+                delay(if (fails == 0) 40_000L else 10_000L)
+                if (status !is VpnStatus.Connected) continue
+                val ok = probe()
+                if (ok) probeWorks = true
+                fails = if (ok) 0 else fails + 1
+                if (fails < 2) continue
+                fails = 0
+                val revoked = store.token?.let { t ->
+                    try { PanelApi(store.server).profile(t); null } catch (e: ApiException) { if (e.code == 401) e.message else null }
+                }
+                if (revoked != null) {
+                    withContext(Dispatchers.Main) { disconnect(); status = VpnStatus.Failed(revoked) }
+                    return@launch
+                }
+                val srv = profile?.server ?: continue
+                if (probeWorks || !core.running) runCatching { core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort), httpPort) }
+            }
+        }
+    }
+
+    private fun probe(): Boolean = runCatching {
+        val c = URL("http://www.gstatic.com/generate_204")
+            .openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", httpPort))) as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 8_000
+        try { c.responseCode in 200..399 } finally { c.disconnect() }
+    }.getOrDefault(false)
+
+    // ---------- обновление ----------
+    var update by mutableStateOf<AppVersion?>(null)
+        private set
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateError by mutableStateOf<String?>(null)
+        private set
+
+    fun checkUpdate() {
+        val token = store.token ?: return
+        scope.launch {
+            val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token, "windows") } }.getOrNull()
+            update = v?.takeIf { it.code > BuildInfo.versionCode }
+        }
+    }
+
+    /** Скачать установщик, проверить SHA-256, запустить его и закрыть приложение (установщик заменит версию). */
+    fun startUpdate(exit: () -> Unit) {
+        val v = update ?: return
+        val token = store.token ?: return
+        if (updateProgress != null) return
+        updateError = null
+        updateProgress = 0f
+        scope.launch {
+            try {
+                val file = File(System.getProperty("java.io.tmpdir"), "VOOZDUH-${v.name}.exe")
+                var shown = -1
+                withContext(Dispatchers.IO) {
+                    PanelApi(store.server).downloadWindows(token, v, file) { p ->
+                        val pct = (p * 100).toInt()
+                        if (pct != shown) { shown = pct; updateProgress = p }
+                    }
+                }
+                shutdown()
+                ProcessBuilder(file.absolutePath).start()
+                exit()
+            } catch (e: ApiException) {
+                updateError = e.message
+            } catch (e: Exception) {
+                updateError = "Не удалось запустить установку: ${e.message}"
+            } finally {
+                updateProgress = null
+            }
+        }
+    }
+
+    // ---------- админка ----------
+    var isAdmin by mutableStateOf(store.adminToken != null && store.token != null)
+        private set
+    var adminOpen by mutableStateOf(false)
+    var adminUsers by mutableStateOf<List<AdminUser>>(emptyList())
+        private set
+    var adminTraffic by mutableStateOf(0L to 0L)
+        private set
+    var adminBusy by mutableStateOf(false)
+        private set
+    var adminError by mutableStateOf<String?>(null)
+    var issued by mutableStateOf<Pair<String, String>?>(null)
+
+    fun openAdmin(open: Boolean) {
+        adminOpen = open
+        if (open) adminLoad()
+    }
+
+    fun adminLoad() = adminCall { api, t -> loadUsers(api, t) }
+
+    private fun loadUsers(api: PanelApi, token: String) {
+        val o = api.adminOverview(token)
+        adminUsers = o.users
+        adminTraffic = o.trafficMonth to o.trafficTotal
+    }
+
+    fun adminCreate(username: String, password: String, days: Int?, note: String) = adminCall { api, t ->
+        val r = api.adminCreate(t, username.trim(), password.trim(), days, note.trim())
+        issued = r.user!!.username to r.password!!
+        loadUsers(api, t)
+    }
+
+    fun adminToggle(u: AdminUser) = adminCall { api, t -> api.adminToggle(t, u.id); loadUsers(api, t) }
+    fun adminNewPassword(u: AdminUser) = adminCall { api, t -> issued = u.username to api.adminPassword(t, u.id).password!! }
+    fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
+    fun adminDevices(u: AdminUser, max: Int) = adminCall { api, t -> api.adminDevices(t, u.id, max); loadUsers(api, t) }
+    fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }
+    fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); loadUsers(api, t) }
+    fun adminDelete(u: AdminUser) = adminCall { api, t -> api.adminDelete(t, u.id); loadUsers(api, t) }
+
+    /** Текст для отправки другу — на ПК копируется в буфер обмена. */
+    fun shareText(username: String, password: String): String =
+        "VOOZDUH VPN\nСкачать: ${store.server}/\nЛогин: $username\nПароль: $password"
+
+    private fun adminCall(block: suspend (PanelApi, String) -> Unit) {
+        val token = store.adminToken ?: return
+        if (adminBusy) return
+        adminBusy = true
+        adminError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { block(PanelApi(store.server), token) }
+            } catch (e: ApiException) {
+                if (e.code == 401) {
+                    store.adminToken = null
+                    isAdmin = false
+                    adminOpen = false
+                }
+                adminError = e.message
+            } finally {
+                adminBusy = false
+            }
+        }
+    }
+}

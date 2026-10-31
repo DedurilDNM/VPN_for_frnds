@@ -19,6 +19,13 @@
   {% if not u.trusted %}<p class="muted">Один аккаунт — одно устройство: вход на новом телефоне отключит старый.</p>{% endif %}
 </div>
 {% endif %}
+{% if has_windows %}
+<div class="card">
+  <h2>Windows</h2>
+  <div class="btns"><a class="btn primary" href="/app-windows.exe">Скачать VOOZDUH для Windows</a></div>
+  <p class="muted">Установка без прав администратора. Войди тем же логином и паролем{% if not u.trusted %} — это второе устройство (телефон + ПК){% endif %}.</p>
+</div>
+{% endif %}
 {% if u.trusted %}
 <div class="card">
   {% if has_apk %}<p class="muted">iPhone или другое приложение:</p>{% endif %}
