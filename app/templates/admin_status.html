@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Состояние сервера — {{ title }}{% endblock %}
+{% block width %}wide{% endblock %}
+{% block body %}
+<header class="row"><h1>Состояние сервера</h1>
+  <a class="btn" href="{{ admin }}/">← Пользователи</a></header>
+{% if msg %}<p class="card msg">{{ msg }}</p>{% endif %}
+<div class="grid">
+  <div class="card"><h2>Канал сейчас</h2>
+    <p>↓ входящий <b>{{ fmt_bps(snap.rx_bps) }}</b><br>↑ исходящий <b>{{ fmt_bps(snap.tx_bps) }}</b></p>
+    <p class="muted">замер за 1 с · интерфейс {{ snap.iface }} · тариф Риги: до 100 Мбит/с</p></div>
+  <div class="card"><h2>VPN</h2>
+    <p>xray: {% if xray %}<span class="ok">работает</span>{% else %}<span class="err">остановлен</span>{% endif %}<br>
+    соединений сейчас: <b>{{ snap.vpn_connections }}</b></p>
+    <p class="muted">одно устройство держит несколько соединений</p></div>
+  <div class="card"><h2>Процессор</h2>
+    {% set l = snap.load[0] / snap.cpus %}
+    <p>нагрузка: <b class="{{ 'err' if l > 1 else ('muted' if l < 0.5 else '') }}">{{ '%.2f'|format(snap.load[0]) }}</b> / {{ '%.2f'|format(snap.load[1]) }} / {{ '%.2f'|format(snap.load[2]) }}</p>
+    <p class="muted">за 1 / 5 / 15 мин · ядер: {{ snap.cpus }} · больше {{ snap.cpus }} — сервер не успевает</p></div>
+  <div class="card"><h2>Память и диск</h2>
+    <p>память: <b>{{ fmt_bytes(snap.mem_used) }}</b> из {{ fmt_bytes(snap.mem_total) }}<br>
+    диск: <b>{{ fmt_bytes(snap.disk_used) }}</b> из {{ fmt_bytes(snap.disk_total) }}</p></div>
+  <div class="card"><h2>Пользователи</h2>
+    <p>активных: <b>{{ users_active }}</b> из {{ users_total }}<br>устройств: <b>{{ devices_total }}</b></p></div>
+  <div class="card"><h2>Трафик</h2>
+    <p>за месяц: <b>{{ fmt_bytes(traffic_month) }}</b><br>всего: {{ fmt_bytes(traffic_total) }}</p>
+    <p class="muted">через интерфейс с запуска: ↓ {{ fmt_bytes(snap.rx_total) }} · ↑ {{ fmt_bytes(snap.tx_total) }}</p></div>
+  <div class="card"><h2>Работает без перезагрузки</h2><p><b>{{ fmt_uptime(snap.uptime) }}</b></p></div>
+  <div class="card"><h2>Тест скорости</h2>
+    {% if speed.bps %}<p>скачивание: <b>{{ fmt_bps(speed.bps) }}</b></p>{% endif %}
+    {% if speed.error %}<p class="err">{{ speed.error }}</p>{% endif %}
+    <form method="post" action="{{ admin }}/status/speedtest" onsubmit="this.querySelector('button').textContent='Меряю… ~15 с'"><button>Запустить</button></form>
+    <p class="muted">сервер качает тестовый файл до 15 с; на это время пользователям чуть медленнее</p></div>
+</div>
+<p class="muted"><a href="{{ admin }}/status">Обновить</a></p>
+{% endblock %}

@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import links
+from . import links, sysinfo
 from .config import Settings
 from .db import DB, UserExists
 from .security import RateLimiter, generate_password
@@ -760,6 +760,40 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         sync()
         flash(request, f"{u.username}: до {n} устройств")
         return redirect(A + "/")
+
+    # ---------- состояние сервера ----------
+    speed = {"bps": None, "at": None, "error": None, "running": False}
+
+    @app.get(A + "/status", response_class=HTMLResponse)
+    def admin_status(request: Request):
+        require_admin(request)
+        snap = sysinfo.snapshot(s.data_dir, s.vless_port)
+        users = db.list()
+        devs = db.all_devices()
+        month = time.strftime("%Y-%m")
+        collect_traffic()
+        return tpl.TemplateResponse(request, "admin_status.html", {
+            "snap": snap, "xray": runner.running(), "speed": speed, "msg": pop_flash(request),
+            "users_total": len(users), "users_active": sum(u.is_active() for u in users),
+            "devices_total": sum(len(v) for v in devs.values()),
+            "traffic_month": db.traffic_total(month), "traffic_total": db.traffic_total(),
+            "fmt_bps": sysinfo.fmt_bps, "fmt_uptime": sysinfo.fmt_uptime,
+        })
+
+    @app.post(A + "/status/speedtest")
+    def admin_speedtest(request: Request):
+        require_admin(request)
+        if speed["running"] or (speed["at"] and time.time() - speed["at"] < 60):
+            flash(request, "Тест скорости можно запускать раз в минуту")
+            return redirect(A + "/status")
+        speed["running"] = True
+        try:
+            speed["bps"], speed["error"] = sysinfo.speedtest(), None
+        except Exception as e:  # сеть/хостинг недоступен — показываем причину
+            speed["error"] = str(e)[:200]
+        finally:
+            speed["at"], speed["running"] = time.time(), False
+        return redirect(A + "/status")
 
     @app.post(A + "/users/{user_id}/devices/{device_pk}/delete")
     def admin_device_delete(request: Request, user_id: int, device_pk: int):

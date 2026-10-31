@@ -3,6 +3,7 @@
 {% block width %}wide{% endblock %}
 {% block body %}
 <header class="row"><h1>Пользователи</h1>
+  <a class="btn" href="{{ admin }}/status">Состояние сервера</a>
   <span>xray: {% if xray %}<span class="ok">работает</span>{% else %}<span class="err">остановлен</span>{% endif %}</span>
   <form method="post" action="{{ admin }}/logout"><button class="link">Выйти</button></form></header>
 {% if msg %}<p class="card msg">{{ msg }}</p>{% endif %}
