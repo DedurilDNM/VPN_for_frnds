@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -250,6 +251,7 @@ fun LoginScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (!editServer) DialogButton("Изменить сервер", Palette.Muted) { editServer = true }
+                    SupportLink()
                 }
             }
         }
@@ -311,9 +313,24 @@ fun HomeScreen(
                     InfoRow("Версия", version)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            SupportLink()
         }
     }
+}
+
+const val SUPPORT_TELEGRAM = "deduril"
+
+/** «Поддержка: @deduril в Telegram» — открывает Telegram (на Android и Windows). */
+@Composable
+internal fun SupportLink() {
+    val uri = LocalUriHandler.current
+    Text(
+        "Поддержка: @$SUPPORT_TELEGRAM в Telegram",
+        color = Palette.Muted, fontSize = 14.sp, textDecoration = TextDecoration.Underline,
+        modifier = Modifier
+            .clickable { runCatching { uri.openUri("https://t.me/$SUPPORT_TELEGRAM") } }
+            .padding(vertical = 8.dp),
+    )
 }
 
 /** «Есть новая версия» + кнопка; во время скачивания — проценты. */
