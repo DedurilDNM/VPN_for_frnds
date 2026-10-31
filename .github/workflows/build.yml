@@ -7,7 +7,7 @@ on:
 
 env:
   # Сервер (Dockerfile) и ядро приложения (android/xraycore/go.mod) проверяются вместе в e2e
-  XRAY_SERVER_VERSION: v26.10.29
+  XRAY_SERVER_VERSION: v26.10.31
   NDK_VERSION: 28.2.13676358
   X_MOBILE_VERSION: v0.0.0-20261011034528-197770444867
 
