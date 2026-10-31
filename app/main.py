@@ -182,7 +182,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         # ссылки (подписка, Happ/v2RayTun, вход одной кнопкой) — только проверенным: их можно размножить
         return tpl.TemplateResponse(request, "cabinet.html", {
             "u": u, "has_apk": apk_path.exists(), "has_windows": windows_meta() is not None,
-            "my_links": [{"name": d.name, "url": links.link_url(d.token, s),
+            "my_links": [{"id": d.id, "name": d.name, "url": links.link_url(d.token, s),
                           "deep": links.link_deep_links(links.link_url(d.token, s))}
                          for d in db.devices(u.id) if d.platform == LINK],
             "sub_url": links.sub_url(u, s) if u.trusted else None,
@@ -224,6 +224,16 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             raise HTTPException(401)
         buf = io.BytesIO()
         segno.make(links.sub_url(u, s), error="m").save(buf, kind="svg", scale=6, border=2, xmldecl=False)
+        return Response(buf.getvalue(), media_type="image/svg+xml", headers={"cache-control": "no-store"})
+
+    @app.get("/qr/link/{device_pk}.svg")
+    def qr_link(request: Request, device_pk: int):
+        u = current_user(request)
+        d = next((d for d in db.devices(u.id) if d.id == device_pk and d.platform == LINK), None) if u else None
+        if not d:
+            raise HTTPException(404)
+        buf = io.BytesIO()
+        segno.make(links.link_url(d.token, s), error="m").save(buf, kind="svg", scale=6, border=2, xmldecl=False)
         return Response(buf.getvalue(), media_type="image/svg+xml", headers={"cache-control": "no-store"})
 
     @app.get("/sub/{token}")

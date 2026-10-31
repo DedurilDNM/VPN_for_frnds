@@ -27,15 +27,26 @@
 </div>
 {% endif %}
 {% if my_links %}
+{% for l in my_links %}
 <div class="card">
-  <h2>Твои ссылки (iPhone и другие приложения)</h2>
-  <p class="muted">Каждая ссылка — одно устройство. Добавь её в Happ или v2RayTun: «+» → из буфера или кнопкой ниже.</p>
-  {% for l in my_links %}
-  <p><b>{{ l.name }}</b></p>
-  <div class="row"><input readonly value="{{ l.url }}" onclick="this.select()"></div>
-  <div class="btns">{% for name, url in l.deep.items() %}<a class="btn" href="{{ url }}">Открыть в {{ name }}</a>{% endfor %}</div>
-  {% endfor %}
+  <h2>{{ l.name }} — iPhone и другие приложения</h2>
+  <h2>1. Установи приложение</h2>
+  <p><b>Happ</b> — бесплатно, iPhone и Android:
+    <a href="https://apps.apple.com/app/id6504287215" target="_blank" rel="noopener">App Store</a> ·
+    <a href="https://happ.su" target="_blank" rel="noopener">сайт</a>.
+    Подойдёт и v2RayTun. Hiddify и Streisand с нашим сервером не работают.</p>
+  <h2>2. Добавь подписку</h2>
+  <div class="btns">
+    {% for name, url in l.deep.items() %}<a class="btn{% if loop.first %} primary{% endif %}" href="{{ url }}">Открыть в {{ name }}</a>{% endfor %}
+  </div>
+  <p>Или скопируй ссылку и вставь в приложении («+» → из буфера):</p>
+  <div class="row"><input id="link{{ l.id }}" readonly value="{{ l.url }}"><button type="button" onclick="copyField('link{{ l.id }}')">Копировать</button></div>
+  <p>Или отсканируй QR с другого устройства:</p>
+  <img class="qr" src="/qr/link/{{ l.id }}.svg" alt="QR ссылки" width="240" height="240">
+  <h2>3. Нажми «Подключить»</h2>
+  <p class="muted">Эта ссылка — для одного устройства, не пересылай её. Совет: добавь эту страницу на главный экран («Поделиться» → «На экран Домой»).</p>
 </div>
+{% endfor %}
 {% endif %}
 {% if u.trusted %}
 <div class="card">
@@ -58,8 +69,9 @@
 </div>
 {% endif %}
 <script>
-function copySub(){const i=document.getElementById('sub');i.select();
+function copyField(id){const i=document.getElementById(id);i.select();
 navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execCommand('copy');}
+function copySub(){copyField('sub');}
 </script>
 {% endif %}
 {% endblock %}

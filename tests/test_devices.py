@@ -194,7 +194,12 @@ def test_link_token_is_not_an_app_token_and_cabinet_shows_links(admin, client, a
     admin.post("/adm/logout")
     client.post("/login", data={"username": "ios4", "password": "pass123"})
     page = client.get("/").text
-    assert "Твои ссылки" in page and f"/sub/{link.token}" in page and "happ://add/" in page
+    assert "iPhone — iPhone и другие приложения" in page and f"/sub/{link.token}" in page and "happ://add/" in page
+    assert "App Store" in page and f"/qr/link/{link.id}.svg" in page
+    qr = client.get(f"/qr/link/{link.id}.svg")
+    assert qr.status_code == 200 and qr.text.startswith("<svg")
+    client.post("/logout")
+    assert client.get(f"/qr/link/{link.id}.svg").status_code == 404  # чужим/без входа — нельзя
 
 
 def test_admin_api_create_link(client):
