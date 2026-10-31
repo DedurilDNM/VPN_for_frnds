@@ -388,3 +388,24 @@ def test_windows_build_upload_download_and_update_api(admin, client, app):
     client.post("/login", data={"username": "win1", "password": "pass123"})
     assert "Скачать VOOZDUH для Windows" in client.get("/").text
     assert client.get("/app-windows.exe").content == exe
+
+
+def test_ci_release_upload_with_token(admin, client, app):
+    page = admin.get("/adm/").text
+    token = (app.state.settings.data_dir / "release_token").read_text().strip()
+    assert token in page and "PANEL_RELEASE_TOKEN" in page
+    apk = make_apk({"code": 50, "name": "1.0.50"})
+    files = {"file": ("VOOZDUH-VPN.apk", apk, "application/vnd.android.package-archive")}
+    assert client.post("/api/release", files=files).status_code == 401
+    assert client.post("/api/release", files=files, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    r = client.post("/api/release", files=files, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and "версия 1.0.50" in r.json()["message"]
+    r = client.post("/api/release", files={"file": ("w.zip", make_windows_zip(51, b"MZ" + b"0" * 100), "application/zip")},
+                    headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and "Windows" in r.json()["message"]
+    bad = client.post("/api/release", files={"file": ("x", b"junk", "application/octet-stream")},
+                      headers={"Authorization": f"Bearer {token}"})
+    assert bad.status_code == 400
+    # перевыпуск: старый токен больше не работает
+    admin.post("/adm/release-token")
+    assert client.post("/api/release", files=files, headers={"Authorization": f"Bearer {token}"}).status_code == 401

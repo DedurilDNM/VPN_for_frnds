@@ -262,3 +262,22 @@ jobs:
         with:
           name: VOOZDUH-Windows
           path: VOOZDUH-Windows.zip
+
+  # ---------- релиз: сборки сами уходят в панель (только коммиты с [release] или ручной запуск) ----------
+  release:
+    needs: [android, windows]
+    if: contains(github.event.head_commit.message, '[release]') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist }
+      - name: Upload to the panel
+        env:
+          TOKEN: ${{ secrets.PANEL_RELEASE_TOKEN }}
+          PANEL: ${{ vars.PANEL_URL || 'https://135.136.188.105:9443' }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::PANEL_RELEASE_TOKEN не задан — автозагрузка пропущена"; exit 0; fi
+          ls -laR dist
+          up() { curl -fsS --retry 3 --max-time 600 -H "Authorization: Bearer $TOKEN" -F "file=@$1" "$PANEL/api/release"; echo; }
+          up dist/VOOZDUH-VPN-apk/VOOZDUH-VPN.apk
+          up dist/VOOZDUH-Windows/VOOZDUH-Windows.zip

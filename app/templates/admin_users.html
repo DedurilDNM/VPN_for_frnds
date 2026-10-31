@@ -19,6 +19,14 @@
   <input type="file" name="file" accept=".apk,.zip" required>
   <button>Загрузить (APK или Windows .zip)</button>
 </form>
+<details class="card"><summary>Автозагрузка сборок из GitHub</summary>
+  <p class="muted">Скопируй токен в секрет GitHub <b>PANEL_RELEASE_TOKEN</b> (Settings → Secrets and variables → Actions).
+  Тогда новые версии приложения будут появляться здесь сами.</p>
+  <div class="row"><input id="rtok" readonly value="{{ release_token }}"><button type="button" onclick="copyTok()">Копировать</button></div>
+  <form method="post" action="{{ admin }}/release-token" onsubmit="return confirm('Перевыпустить токен? Старый перестанет работать.')"><button class="link">Перевыпустить токен</button></form>
+</details>
+<script>function copyTok(){const i=document.getElementById('rtok');i.select();
+navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execCommand('copy');}</script>
 <p class="muted">Друзьям давай ссылку <b>{{ panel_url }}/</b> + логин/пароль.</p>
 <p class="card">Трафик сервера: за месяц <b>{{ fmt_bytes(traffic.sum_month) }}</b> · всего <b>{{ fmt_bytes(traffic.sum_total) }}</b></p>
 <div class="table">

@@ -7,6 +7,7 @@ import json
 import os
 import logging
 import re
+import secrets
 import shutil
 import time
 import zipfile
@@ -554,27 +555,25 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
             "panel_url": s.panel_url, "traffic": traffic_view(), "devices": db.all_devices(),
             "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(), "win_meta": windows_meta(),
+            "release_token": release_token(),
         })
 
-    @app.post(A + "/app")
-    def admin_upload_apk(request: Request, file: UploadFile = File(...)):
-        require_admin(request)
-        head = file.file.read(4)
+    def store_upload(stream) -> tuple[bool, str]:
+        """Принять APK или zip Windows-сборки (из веб-админки или от CI). (ok, сообщение)."""
+        head = stream.read(4)
         if head != b"PK\x03\x04":
-            flash(request, "Это не APK")
-            return redirect(A + "/")
+            return False, "Это не APK и не Windows-сборка"
         apk_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = apk_path.with_suffix(".tmp")
         size = 4
         with tmp.open("wb") as f:
             f.write(head)
-            while chunk := file.file.read(1024 * 1024):
+            while chunk := stream.read(1024 * 1024):
                 size += len(chunk)
                 if size > MAX_APK:
                     f.close()
                     tmp.unlink()
-                    flash(request, "Файл слишком большой")
-                    return redirect(A + "/")
+                    return False, "Файл слишком большой"
                 f.write(chunk)
         win = extract_windows(tmp) if zipfile.is_zipfile(tmp) else None
         if win:  # сборка для Windows (zip из CI): кладём установщик
@@ -582,25 +581,59 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             tmp.unlink(missing_ok=True)
             exe.replace(win_path)
             win_meta_path.write_text(json.dumps(meta))
-            flash(request, f"Windows-приложение загружено: версия {meta['version_name']} "
-                           f"({meta['size'] // 1024 // 1024} МБ). Приложения на ПК предложат обновиться.")
-            return redirect(A + "/")
+            return True, (f"Windows-приложение загружено: версия {meta['version_name']} "
+                          f"({meta['size'] // 1024 // 1024} МБ). Приложения на ПК предложат обновиться.")
         try:
             meta = build_apk_meta(tmp)
         except OSError:
             meta = None
         if meta is None or not zipfile.is_zipfile(tmp):
             tmp.unlink(missing_ok=True)
-            flash(request, "Это не APK")
-            return redirect(A + "/")
+            return False, "Это не APK и не Windows-сборка"
         tmp.replace(apk_path)
         apk_meta_path.write_text(json.dumps(meta))
         if meta["version_code"]:
-            flash(request, f"APK загружен: версия {meta['version_name']} ({size // 1024 // 1024} МБ). "
-                           "Приложения предложат обновиться.")
-        else:
-            flash(request, f"APK загружен ({size // 1024 // 1024} МБ), но без номера версии — "
-                           "кнопки «Обновить» в приложениях не будет.")
+            return True, (f"APK загружен: версия {meta['version_name']} ({size // 1024 // 1024} МБ). "
+                          "Приложения предложат обновиться.")
+        return True, (f"APK загружен ({size // 1024 // 1024} МБ), но без номера версии — "
+                      "кнопки «Обновить» в приложениях не будет.")
+
+    @app.post(A + "/app")
+    def admin_upload_apk(request: Request, file: UploadFile = File(...)):
+        require_admin(request)
+        flash(request, store_upload(file.file)[1])
+        return redirect(A + "/")
+
+    # ---------- автозагрузка сборок из CI ----------
+    release_token_path = s.data_dir / "release_token"
+
+    def release_token() -> str:
+        if not release_token_path.exists():
+            release_token_path.write_text(secrets.token_urlsafe(32))
+            os.chmod(release_token_path, 0o600)
+        return release_token_path.read_text().strip()
+
+    @app.post("/api/release")
+    def api_release(request: Request, file: UploadFile = File(...)):
+        """CI после сборки кладёт APK / Windows-zip сюда (секрет GitHub PANEL_RELEASE_TOKEN)."""
+        auth = request.headers.get("authorization", "")
+        token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
+        if not token or not hmac.compare_digest(token.encode(), release_token().encode()):
+            if not limiter.hit(f"release:{client_ip(request)}"):  # подбор токена
+                raise HTTPException(429, "Слишком много попыток")
+            raise HTTPException(401, "Неверный токен загрузки")
+        ok, msg = store_upload(file.file)
+        if not ok:
+            raise HTTPException(400, msg)
+        log.info("release uploaded by CI: %s", msg)
+        return {"ok": True, "message": msg}
+
+    @app.post(A + "/release-token")
+    def admin_release_token_rotate(request: Request):
+        require_admin(request)
+        release_token_path.unlink(missing_ok=True)
+        release_token()
+        flash(request, "Токен автозагрузки перевыпущен — обнови секрет PANEL_RELEASE_TOKEN в GitHub")
         return redirect(A + "/")
 
     def parse_days(days: str) -> int | None:
