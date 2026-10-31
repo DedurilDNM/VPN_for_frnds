@@ -49,7 +49,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val api = PanelApi(server)
-                val r = withContext(Dispatchers.IO) { api.login(username.trim(), password) }
+                val r = withContext(Dispatchers.IO) {
+                    api.login(username.trim(), password, store.deviceId, "android", android.os.Build.MODEL ?: "")
+                }
                 save(api.baseUrl, r.token, r.profile)
                 store.adminToken = r.adminToken
                 isAdmin = r.adminToken != null
@@ -240,6 +242,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
+
+    fun adminDevices(u: AdminUser, max: Int) = adminCall { api, t -> api.adminDevices(t, u.id, max); loadUsers(api, t) }
 
     fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }
 

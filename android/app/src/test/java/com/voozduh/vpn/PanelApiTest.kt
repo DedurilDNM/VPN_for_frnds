@@ -152,6 +152,13 @@ class PanelApiTest {
     }
 
     @Test
+    fun loginSendsDeviceIdAndPlatform() {
+        PanelApi(base).login("vasya", "right", "dev-1234567890", "android", "Pixel")
+        val b = lastBody!!
+        assertEquals(true, b.contains("\"device_id\":\"dev-1234567890\"") && b.contains("\"platform\":\"android\""))
+    }
+
+    @Test
     fun regularLoginHasNoAdminToken() {
         assertNull(PanelApi(base).login("vasya", "right").adminToken)
     }
@@ -167,10 +174,11 @@ class PanelApiTest {
         val created = api.adminCreate(adm, "kt-friend", "", 30, "из теста")
         val id = created.user!!.id
         assertEquals(10, created.password!!.length)
-        assertEquals(true, api.login("kt-friend", created.password!!).profile.active)
+        assertEquals(true, api.login("kt-friend", created.password!!, "kt-device-0001", "android").profile.active)
         assertEquals(false, api.adminToggle(adm, id).user!!.enabled)
         assertEquals(null, api.adminExpiry(adm, id, null).user!!.expiresAt)
         assertEquals("secret777", api.adminPassword(adm, id, "secret777").password)
+        assertEquals(3, api.adminDevices(adm, id, 3).user!!.maxDevices)
         assertEquals(true, api.adminTrusted(adm, id).user!!.trusted)
         assertEquals(false, api.adminTrusted(adm, id).user!!.trusted)
         api.adminRotate(adm, id)

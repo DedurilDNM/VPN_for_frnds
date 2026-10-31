@@ -21,6 +21,8 @@ data class AdminUser(
     val trafficMonth: Long = 0,   // байт за текущий месяц
     val trafficTotal: Long = 0,   // байт за всё время
     val trusted: Boolean = false, // ссылки для iPhone (Happ/v2RayTun) и без лимита устройств
+    val devices: Int = 0,         // сколько устройств сейчас
+    val maxDevices: Int = 2,      // лимит устройств
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -33,6 +35,8 @@ data class AdminUser(
             trafficMonth = o.optLong("traffic_month", 0),
             trafficTotal = o.optLong("traffic_total", 0),
             trusted = o.optBoolean("trusted", false),
+            devices = o.optInt("devices", 0),
+            maxDevices = o.optInt("max_devices", 2),
         )
     }
 }
@@ -50,8 +54,9 @@ data class AdminResult(val user: AdminUser?, val password: String?)
 class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     val baseUrl: String = normalizeUrl(baseUrl)
 
-    fun login(username: String, password: String): LoginResult {
-        val body = JSONObject().put("username", username).put("password", password).toString()
+    fun login(username: String, password: String, deviceId: String = "", platform: String = "", deviceName: String = ""): LoginResult {
+        val body = JSONObject().put("username", username).put("password", password)
+            .put("device_id", deviceId).put("platform", platform).put("device_name", deviceName).toString()
         val o = request("POST", "/api/login", body = body)
         return parse {
             LoginResult(
@@ -92,6 +97,9 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     fun adminExpiry(adminToken: String, id: Int, days: Int?) =
         adminResult(request("POST", "/api/admin/users/$id/expiry",
             JSONObject().put("days", days ?: JSONObject.NULL).toString(), adminToken))
+
+    fun adminDevices(adminToken: String, id: Int, max: Int) =
+        adminResult(request("POST", "/api/admin/users/$id/devices", JSONObject().put("max", max).toString(), adminToken))
 
     fun adminTrusted(adminToken: String, id: Int) = adminResult(request("POST", "/api/admin/users/$id/trusted", "{}", adminToken))
 

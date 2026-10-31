@@ -55,10 +55,17 @@ def client_flow(s: Settings) -> str:
     return FLOW if s.transport == "tcp" else ""
 
 
-def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
+def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dict | None = None) -> dict:
+    """devices: user_id -> [Device]; у каждого устройства свой клиент (email `логин#id`, статистика — по логину)."""
     flow = client_flow(s)
-    clients = [{"id": u.uuid, "email": u.username, **({"flow": flow} if flow else {})}
-               for u in users if u.is_active()]
+    extra = {"flow": flow} if flow else {}
+    clients = []
+    for u in users:
+        if not u.is_active():
+            continue
+        clients.append({"id": u.uuid, "email": u.username, **extra})  # ссылки / старые версии приложения
+        for d in (devices or {}).get(u.id, []):
+            clients.append({"id": d.uuid, "email": f"{u.username}#{d.id}", **extra})
     stream = {
         "network": s.transport,
         "security": "reality",
@@ -114,6 +121,7 @@ def parse_stats(text: str) -> Traffic:
         parts = str(item.get("name", "")).split(">>>")
         if len(parts) != 4 or parts[0] != "user" or parts[2] != "traffic":
             continue
+        parts[1] = parts[1].split("#", 1)[0]  # логин#устройство -> логин
         value = int(item.get("value") or 0)  # protojson отдаёт int64 строкой, нули опускает
         pair = out.setdefault(parts[1], [0, 0])
         pair[0 if parts[3] == "uplink" else 1] += value

@@ -34,11 +34,20 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 MIN_PASSWORD = 6
 MAX_APK = 150 * 1024 * 1024
 MAX_CRED = 128
+DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+MAX_DEVICES = 10
 
 
 class LoginIn(BaseModel):
     username: str
     password: str
+    device_id: str = ""      # случайный id установки; пусто — старая версия приложения
+    platform: str = ""       # android / windows
+    device_name: str = ""
+
+
+class DevicesIn(BaseModel):
+    max: int
 
 
 class UserIn(BaseModel):
@@ -73,7 +82,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     def sync() -> None:
         try:
-            runner.apply(build_config(db.list(), s, keys))
+            runner.apply(build_config(db.list(), s, keys, db.all_devices()))
         except Exception:
             log.exception("xray sync failed")
 
@@ -249,10 +258,24 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     def api_error(code: int, msg: str) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
 
-    def bearer_user(request: Request):
+    def bearer_auth(request: Request):
+        """(пользователь, устройство) по токену; устройство None — ключ самого пользователя (ссылки, старое приложение)."""
         auth = request.headers.get("authorization", "")
         token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
-        return db.by_token(token) if token else None
+        if not token:
+            return None
+        found = db.by_device_token(token)
+        if found:
+            u, d = found
+            if time.time() - d.last_seen > 3600:  # «давно не использовалось» — для выбора, кого вытеснить
+                db.touch_device(d.id)
+            return u, d
+        u = db.by_token(token)
+        return (u, None) if u else None
+
+    def bearer_user(request: Request):
+        found = bearer_auth(request)
+        return found[0] if found else None
 
     @app.post("/api/login")
     def api_login(request: Request, body: LoginIn):
@@ -272,19 +295,30 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         u = db.authenticate(username, body.password)
         if not u:
             return api_error(401, "Неверный логин или пароль")
-        if not u.trusted:
-            # одно устройство: новый вход выдаёт новые ключи, прежнее устройство отключается
-            db.rotate(u.id)
+        if u.trusted:  # проверенным — без лимита, общий ключ (как у ссылок)
+            return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
+        if body.device_id:
+            if not DEVICE_ID_RE.match(body.device_id):
+                return api_error(400, "Неверный id устройства")
+            # лимит устройств: своё устройство — свои ключи; сверх лимита отключается давно не использованное.
+            # Старые версии приложения (без device_id) работают на общем ключе — он перевыпускается.
+            db.rotate_legacy(u.id)
+            d = db.device_login(u, body.device_id, body.platform.strip()[:16], body.device_name.strip()[:64])
             sync()
-            u = db.get(u.id)
+            return {"token": d.token, "profile": links.profile(u, s, keys, uuid=d.uuid), "admin": False}
+        # старая версия приложения: одно устройство на общем ключе
+        db.rotate_legacy(u.id)
+        sync()
+        u = db.get(u.id)
         return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
 
     @app.get("/api/profile")
     def api_profile(request: Request):
-        u = bearer_user(request)
-        if not u:
+        found = bearer_auth(request)
+        if not found:
             return api_error(401, "Вход выполнен на другом устройстве или доступ отключён — войди заново")
-        return links.profile(u, s, keys)
+        u, d = found
+        return links.profile(u, s, keys, uuid=d.uuid if d else None)
 
     @app.get("/api/app/version")
     def api_app_version(request: Request):
@@ -324,7 +358,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     def user_json(u, traffic: dict | None = None) -> dict:
         d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
-             "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted}
+             "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted,
+             "max_devices": u.max_devices, "devices": len(db.devices(u.id))}
         if traffic is not None:
             d["traffic_month"] = traffic["month"].get(u.id, 0)
             d["traffic_total"] = traffic["total"].get(u.id, 0)
@@ -400,6 +435,18 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         sync()
         return {"user": user_json(db.get(u.id))}
 
+    def check_max_devices(n: int) -> int:
+        if not 1 <= n <= MAX_DEVICES:
+            raise HTTPException(400, f"Устройств: 1–{MAX_DEVICES}")
+        return n
+
+    @app.post("/api/admin/users/{user_id}/devices")
+    def api_admin_devices(request: Request, user_id: int, body: DevicesIn):
+        u = api_user(request, user_id)
+        db.set_max_devices(u.id, check_max_devices(body.max))
+        sync()
+        return {"user": user_json(db.get(u.id))}
+
     @app.post("/api/admin/users/{user_id}/trusted")
     def api_admin_trusted(request: Request, user_id: int):
         u = api_user(request, user_id)
@@ -459,7 +506,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         require_admin(request)
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
-            "panel_url": s.panel_url, "traffic": traffic_view(),
+            "panel_url": s.panel_url, "traffic": traffic_view(), "devices": db.all_devices(),
             "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(),
         })
 
@@ -567,6 +614,20 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         u = get_user_or_404(user_id)
         db.set_expiry(u.id, parse_days(days))
         sync()
+        return redirect(A + "/")
+
+    @app.post(A + "/users/{user_id}/devices")
+    def admin_devices(request: Request, user_id: int, max: str = Form("")):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        try:
+            n = check_max_devices(int(max.strip()))
+        except (ValueError, HTTPException):
+            flash(request, f"Устройств: число 1–{MAX_DEVICES}")
+            return redirect(A + "/")
+        db.set_max_devices(u.id, n)
+        sync()
+        flash(request, f"{u.username}: до {n} устройств")
         return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/trusted")

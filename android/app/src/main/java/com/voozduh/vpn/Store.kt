@@ -23,5 +23,10 @@ class Store(context: Context) {
         get() = prefs.getString("admin_token", null)
         set(v) = prefs.edit().putString("admin_token", v).apply()
 
+    /** Случайный id этой установки: сервер считает по нему устройства (лимит на аккаунт). При выходе не меняется. */
+    val deviceId: String
+        get() = prefs.getString("device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("device_id", it).apply() }
+
     fun logout() = prefs.edit().remove("token").remove("profile").remove("admin_token").apply()
 }

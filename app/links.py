@@ -51,12 +51,12 @@ def app_link(u: User, s: Settings) -> str:
     return f"voozduh://import?{urlencode({'server': s.panel_url, 'token': u.sub_token})}"
 
 
-def profile(u: User, s: Settings, keys: RealityKeys) -> dict:
-    """Профиль для Android-приложения. Параметры сервера — только активному пользователю."""
+def profile(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None) -> dict:
+    """Профиль для приложения. uuid — устройства (иначе ключ самого пользователя). Сервер — только активному."""
     p = {"username": u.username, "expires_at": u.expires_at, "active": u.is_active(), "server": None}
     if p["active"]:
         p["server"] = {
-            "host": s.server_addr, "port": s.vless_port, "uuid": u.uuid, "flow": client_flow(s),
+            "host": s.server_addr, "port": s.vless_port, "uuid": uuid or u.uuid, "flow": client_flow(s),
             "sni": s.reality_sni, "public_key": keys.public_key, "short_id": keys.short_id,
             "fingerprint": s.fingerprint, "network": s.transport,
             "path": xhttp_path(keys) if s.transport == "xhttp" else "",

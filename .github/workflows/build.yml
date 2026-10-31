@@ -168,6 +168,19 @@ jobs:
           print("ci-user:", u["traffic_month"], "bytes this month; server total:", d["traffic"])
           assert u["traffic_total"] > 0, "xray stats not collected"
           PY
+      - name: Device limit on real xray (per-device clients accepted, limit enforced)
+        run: |
+          curl -fs -c /tmp/cj2 -o /dev/null -d "username=admin&password=ci-admin-pass" localhost:8000/admin/login
+          curl -fs -b /tmp/cj2 -o /dev/null -d "username=dev-ci&password=dev-pass-123" localhost:8000/admin/users
+          login() { curl -fs -H 'content-type: application/json' \
+            -d "{\"username\":\"dev-ci\",\"password\":\"dev-pass-123\",\"device_id\":\"$1\",\"platform\":\"$2\"}" \
+            localhost:8000/api/login | python -c "import json,sys; print(json.load(sys.stdin)['token'])"; }
+          A=$(login ci-phone-000001 android); B=$(login ci-pc-0000000001 windows); C=$(login ci-tab-00000001 android)
+          sleep 2
+          curl -fs localhost:8000/healthz | grep '"xray":true'   # xray принял клиентов вида логин#id
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $1" localhost:8000/api/profile; }
+          echo "phone=$(code $A) pc=$(code $B) tablet=$(code $C)"
+          [ "$(code $A)" = 401 ] && [ "$(code $B)" = 200 ] && [ "$(code $C)" = 200 ]
       - name: E2E through real TUN (as on the phone) — DNS/UDP, TCP, 5 MB download
         run: |
           command -v dig >/dev/null || sudo apt-get install -y -qq dnsutils

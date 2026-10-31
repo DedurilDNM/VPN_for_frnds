@@ -30,7 +30,8 @@
   <td>{% if not u.enabled %}<span class="err">выкл</span>{% elif u.is_expired() %}<span class="err">истёк</span>{% else %}<span class="ok">активен</span>{% endif %}</td>
   <td>{{ fmt_expiry(u.expires_at) }}</td>
   <td>{{ fmt_bytes(traffic.month.get(u.id, 0)) }} / {{ fmt_bytes(traffic.total.get(u.id, 0)) }}</td>
-  <td>{% if u.trusted %}<span class="ok">любые + ссылки iPhone</span>{% else %}1, только приложение{% endif %}</td>
+  <td>{% if u.trusted %}<span class="ok">любые + ссылки iPhone</span>{% else %}{{ devices.get(u.id, []) | length }} из {{ u.max_devices }}
+    <form method="post" action="{{ admin }}/users/{{ u.id }}/devices" class="inline"><input name="max" size="2" inputmode="numeric" placeholder="{{ u.max_devices }}"><button>Лимит</button></form>{% endif %}</td>
   <td>{{ u.note }}</td>
   <td class="actions">
     <form method="post" action="{{ admin }}/users/{{ u.id }}/toggle"><button>{{ "Выключить" if u.enabled else "Включить" }}</button></form>

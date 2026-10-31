@@ -55,6 +55,7 @@ fun AdminScreen(
     onExpiry: (AdminUser, Int?) -> Unit,
     onRotate: (AdminUser) -> Unit,
     onTrusted: (AdminUser) -> Unit,
+    onDevices: (AdminUser, Int) -> Unit,
     onDelete: (AdminUser) -> Unit,
     onShare: (username: String, password: String) -> Unit,
     onIssuedDismiss: () -> Unit,
@@ -62,6 +63,7 @@ fun AdminScreen(
     var creating by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<AdminUser?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var limitFor by remember { mutableStateOf<AdminUser?>(null) }
 
     PosterBackground(bandAt = null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -109,12 +111,16 @@ fun AdminScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Доступ до: " + (u.expiresAt?.let { formatDate(it) } ?: "бессрочно"), color = Palette.Muted)
                     Text("Трафик: за месяц ${formatBytes(u.trafficMonth)} · всего ${formatBytes(u.trafficTotal)}", color = Palette.Muted)
-                    Text(if (u.trusted) "Устройства: любые, ссылки для iPhone" else "Устройства: одно, только приложение", color = Palette.Muted)
+                    Text(
+                        if (u.trusted) "Устройства: любые, ссылки для iPhone" else "Устройства: ${u.devices} из ${u.maxDevices}",
+                        color = Palette.Muted,
+                    )
                     Spacer(Modifier.height(8.dp))
                     Action(if (u.enabled) "Выключить доступ" else "Включить доступ") { close(); onToggle(u) }
                     Action("Новый пароль и поделиться (отключит его устройства)") { close(); onNewPassword(u) }
                     Action("Продлить на 30 дней") { close(); onExpiry(u, 30) }
                     Action("Сделать бессрочным") { close(); onExpiry(u, null) }
+                    if (!u.trusted) Action("Лимит устройств: ${u.maxDevices}") { close(); limitFor = u }
                     if (u.trusted) Action("Запретить ссылки iPhone (отключит его устройства)") {
                         close(); confirm = "Запретить ${u.username} ссылки? Ключи перевыпустятся, останется только приложение на одном устройстве." to { onTrusted(u) }
                     } else Action("Разрешить ссылки для iPhone и любые устройства") { close(); onTrusted(u) }
@@ -127,6 +133,21 @@ fun AdminScreen(
                 }
             },
             confirm = { DialogButton("Закрыть", Palette.Muted, onClick = close) },
+        )
+    }
+
+    limitFor?.let { u ->
+        PosterDialog(
+            title = "Устройств",
+            onDismiss = { limitFor = null },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Сколько устройств может быть у ${u.username} одновременно. Лишние (давно не использованные) отключатся.", color = Palette.Muted)
+                    Spacer(Modifier.height(8.dp))
+                    for (n in 1..5) Action(if (n == u.maxDevices) "$n — сейчас" else "$n") { limitFor = null; onDevices(u, n) }
+                }
+            },
+            confirm = { DialogButton("Отмена", Palette.Muted) { limitFor = null } },
         )
     }
 
@@ -174,7 +195,7 @@ private fun UserRow(n: Int, u: AdminUser, onClick: () -> Unit) {
             )
             Text(
                 (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + " · ${formatBytes(u.trafficMonth)} за месяц" +
-                    (if (u.trusted) " · iPhone" else "") +
+                    (if (u.trusted) " · iPhone" else " · ${u.devices}/${u.maxDevices} устр.") +
                     (if (u.note.isNotBlank()) " · ${u.note}" else ""),
                 color = Palette.Ink, fontSize = 14.sp, maxLines = 1,
             )

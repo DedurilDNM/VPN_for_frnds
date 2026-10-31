@@ -21,7 +21,20 @@ CREATE TABLE IF NOT EXISTS users (
     expires_at INTEGER,
     note TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
-    trusted INTEGER NOT NULL DEFAULT 0  -- 1: ссылки для Happ/v2RayTun и без лимита устройств
+    trusted INTEGER NOT NULL DEFAULT 0, -- 1: ссылки для Happ/v2RayTun и без лимита устройств
+    max_devices INTEGER NOT NULL DEFAULT 2
+);
+CREATE TABLE IF NOT EXISTS devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    device_id TEXT NOT NULL,          -- случайный id установки приложения
+    platform TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    uuid TEXT NOT NULL UNIQUE,        -- свой клиент VLESS у каждого устройства
+    token TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    UNIQUE (user_id, device_id)
 );
 CREATE TABLE IF NOT EXISTS traffic (
     user_id INTEGER NOT NULL,
@@ -45,12 +58,26 @@ class User:
     note: str
     created_at: int
     trusted: bool = False
+    max_devices: int = 2
 
     def is_expired(self, now: float | None = None) -> bool:
         return self.expires_at is not None and self.expires_at <= (now or time.time())
 
     def is_active(self, now: float | None = None) -> bool:
         return self.enabled and not self.is_expired(now)
+
+
+@dataclass
+class Device:
+    id: int
+    user_id: int
+    device_id: str
+    platform: str
+    name: str
+    uuid: str
+    token: str
+    created_at: int
+    last_seen: int
 
 
 class UserExists(Exception):
@@ -69,6 +96,8 @@ class DB:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
             if "trusted" not in cols:  # база создана до появления колонки
                 self._conn.execute("ALTER TABLE users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0")
+            if "max_devices" not in cols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN max_devices INTEGER NOT NULL DEFAULT 2")
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -81,6 +110,7 @@ class DB:
         d = dict(row)
         d["enabled"] = bool(d["enabled"])
         d["trusted"] = bool(d.get("trusted", 0))
+        d.setdefault("max_devices", 2)
         return User(**d)
 
     def create_user(self, username: str, password: str, days: int | None = None, note: str = "",
@@ -131,6 +161,12 @@ class DB:
         self._q("UPDATE users SET expires_at=? WHERE id=?", (expires, user_id))
 
     def rotate(self, user_id: int) -> None:
+        """«Новые ключи»: отключить все устройства пользователя."""
+        self.rotate_legacy(user_id)
+        self._q("DELETE FROM devices WHERE user_id=?", (user_id,))
+
+    def rotate_legacy(self, user_id: int) -> None:
+        """Ключи самого пользователя: ссылки/подписка и приложения без device_id (старые версии)."""
         self._q("UPDATE users SET uuid=?, sub_token=? WHERE id=?",
                 (str(uuid.uuid4()), secrets.token_urlsafe(24), user_id))
 
@@ -140,7 +176,53 @@ class DB:
             self.rotate(user_id)
 
     def delete(self, user_id: int) -> None:
+        self._q("DELETE FROM devices WHERE user_id=?", (user_id,))
         self._q("DELETE FROM users WHERE id=?", (user_id,))
+
+    # ---------- устройства ----------
+    def set_max_devices(self, user_id: int, n: int) -> None:
+        self._q("UPDATE users SET max_devices=? WHERE id=?", (n, user_id))
+        keep = self.devices(user_id)[:n]  # лишние (давно не использованные) отключаются сразу
+        ids = [d.id for d in keep] or [0]
+        self._q(f"DELETE FROM devices WHERE user_id=? AND id NOT IN ({','.join('?' * len(ids))})", (user_id, *ids))
+
+    def devices(self, user_id: int) -> "list[Device]":
+        """Устройства пользователя, недавно использованные — первыми."""
+        return [Device(**dict(r)) for r in
+                self._q("SELECT * FROM devices WHERE user_id=? ORDER BY last_seen DESC, id DESC", (user_id,))]
+
+    def all_devices(self) -> dict[int, "list[Device]"]:
+        out: dict[int, list] = {}
+        for r in self._q("SELECT * FROM devices ORDER BY id"):
+            out.setdefault(r["user_id"], []).append(Device(**dict(r)))
+        return out
+
+    def device_login(self, u: User, device_id: str, platform: str = "", name: str = "") -> Device:
+        """Вход с устройства: прежнее устройство — новый токен; новое — свой uuid, сверх лимита
+        отключается самое давно не использованное."""
+        now = int(time.time())
+        token = secrets.token_urlsafe(24)
+        rows = self._q("UPDATE devices SET token=?, last_seen=?, platform=?, name=? WHERE user_id=? AND device_id=?"
+                       " RETURNING *", (token, now, platform, name, u.id, device_id))
+        if rows:
+            return Device(**dict(rows[0]))
+        for old in self.devices(u.id)[max(u.max_devices - 1, 0):]:
+            self._q("DELETE FROM devices WHERE id=?", (old.id,))
+        rows = self._q("INSERT INTO devices(user_id,device_id,platform,name,uuid,token,created_at,last_seen)"
+                       " VALUES(?,?,?,?,?,?,?,?) RETURNING *",
+                       (u.id, device_id, platform, name, str(uuid.uuid4()), token, now, now))
+        return Device(**dict(rows[0]))
+
+    def by_device_token(self, token: str) -> tuple[User, Device] | None:
+        rows = self._q("SELECT * FROM devices WHERE token=?", (token,))
+        if not rows:
+            return None
+        d = Device(**dict(rows[0]))
+        u = self.get(d.user_id)
+        return (u, d) if u else None
+
+    def touch_device(self, device_id: int) -> None:
+        self._q("UPDATE devices SET last_seen=? WHERE id=?", (int(time.time()), device_id))
 
     # ---------- трафик ----------
     def add_traffic(self, stats: dict, month: str) -> None:
