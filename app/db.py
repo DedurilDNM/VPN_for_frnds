@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS users (
     note TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS traffic (
+    user_id INTEGER NOT NULL,
+    month TEXT NOT NULL,             -- YYYY-MM
+    up INTEGER NOT NULL DEFAULT 0,   -- байты
+    down INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, month)
+);
 """
 
 
@@ -120,3 +127,23 @@ class DB:
 
     def delete(self, user_id: int) -> None:
         self._q("DELETE FROM users WHERE id=?", (user_id,))
+
+    # ---------- трафик ----------
+    def add_traffic(self, stats: dict, month: str) -> None:
+        """stats: логин -> [up, down] с прошлого сбора. Удалённых (неизвестных) пропускаем."""
+        for name, (up, down) in stats.items():
+            u = self.by_username(name)
+            if u and (up or down):
+                self._q("INSERT INTO traffic(user_id,month,up,down) VALUES(?,?,?,?)"
+                        " ON CONFLICT(user_id,month) DO UPDATE SET up=up+excluded.up, down=down+excluded.down",
+                        (u.id, month, up, down))
+
+    def traffic_by_user(self, month: str | None = None) -> dict[int, int]:
+        """user_id -> байт (вверх+вниз) за месяц или за всё время."""
+        sql = "SELECT user_id, SUM(up+down) AS b FROM traffic" + (" WHERE month=?" if month else "") + " GROUP BY user_id"
+        return {r["user_id"]: r["b"] for r in self._q(sql, (month,) if month else ())}
+
+    def traffic_total(self, month: str | None = None) -> int:
+        """Весь трафик сервера (включая удалённых пользователей) за месяц или за всё время."""
+        sql = "SELECT COALESCE(SUM(up+down),0) AS b FROM traffic" + (" WHERE month=?" if month else "")
+        return self._q(sql, (month,) if month else ())[0]["b"]

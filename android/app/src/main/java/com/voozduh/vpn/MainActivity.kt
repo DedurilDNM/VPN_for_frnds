@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                     if (vm.isAdmin && vm.adminOpen) {
                         BackHandler { vm.openAdmin(false) }
                         AdminScreen(
-                            users = vm.adminUsers, busy = vm.adminBusy, error = vm.adminError, issued = vm.issued,
+                            users = vm.adminUsers, traffic = vm.adminTraffic, busy = vm.adminBusy, error = vm.adminError, issued = vm.issued,
                             onBack = { vm.openAdmin(false) }, onRefresh = vm::adminLoad,
                             onCreate = vm::adminCreate, onToggle = vm::adminToggle, onNewPassword = vm::adminNewPassword,
                             onExpiry = vm::adminExpiry, onRotate = vm::adminRotate, onDelete = vm::adminDelete,

@@ -151,6 +151,21 @@ jobs:
         run: sudo /tmp/xray-client run -test -c /tmp/app-config.json
       - name: E2E tunnel (pinned server)
         run: ci/e2e.sh /tmp/xray/xray /tmp/xray-client
+      - name: E2E tunnel probe (app watchdog) through the real server
+        working-directory: android/xraycore
+        run: XRAY_E2E_CONFIG=/tmp/app-config.json go test -count=1 -run TestProbeE2E -v .
+      - name: Traffic accounting (real xray stats API -> panel)
+        run: |
+          TOK=$(curl -fs -H 'content-type: application/json' -d '{"username":"admin","password":"ci-admin-pass"}' \
+            localhost:8000/api/login | python -c "import json,sys; print(json.load(sys.stdin)['admin_token'])")
+          curl -fs -H "authorization: Bearer $TOK" localhost:8000/api/admin/users > /tmp/traffic.json
+          python - <<'PY'
+          import json
+          d = json.load(open("/tmp/traffic.json"))
+          u = next(x for x in d["users"] if x["username"] == "ci-user")
+          print("ci-user:", u["traffic_month"], "bytes this month; server total:", d["traffic"])
+          assert u["traffic_total"] > 0, "xray stats not collected"
+          PY
       - name: E2E through real TUN (as on the phone) — DNS/UDP, TCP, 5 MB download
         run: |
           command -v dig >/dev/null || sudo apt-get install -y -qq dnsutils

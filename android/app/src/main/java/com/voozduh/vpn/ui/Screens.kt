@@ -396,6 +396,16 @@ private fun PowerButton(status: VpnStatus, active: Boolean, onClick: () -> Unit)
 internal fun formatDate(unix: Long): String =
     SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(unix * 1000))
 
+/** Байты по-русски: 512 Б, 300 КБ, 5.0 МБ, 3.5 ГБ. */
+fun formatBytes(n: Long): String {
+    var size = n.coerceAtLeast(0).toDouble()
+    for (unit in listOf("Б", "КБ", "МБ", "ГБ")) {
+        if (size < 1024) return if (unit == "Б" || unit == "КБ") "%.0f %s".format(Locale.US, size, unit) else "%.1f %s".format(Locale.US, size, unit)
+        size /= 1024
+    }
+    return "%.2f ТБ".format(Locale.US, size)
+}
+
 fun formatDuration(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)

@@ -66,3 +66,12 @@ def profile(u: User, s: Settings, keys: RealityKeys) -> dict:
 
 def fmt_expiry(ts: int | None) -> str:
     return "бессрочно" if ts is None else time.strftime("%d.%m.%Y", time.localtime(ts))
+
+
+def fmt_bytes(n: int) -> str:
+    size = float(n or 0)
+    for unit in ("Б", "КБ", "МБ", "ГБ"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit in ("Б", "КБ") else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.2f} ТБ"

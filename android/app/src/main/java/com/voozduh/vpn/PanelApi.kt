@@ -18,6 +18,8 @@ data class AdminUser(
     val active: Boolean,
     val expiresAt: Long?,
     val note: String,
+    val trafficMonth: Long = 0,   // байт за текущий месяц
+    val trafficTotal: Long = 0,   // байт за всё время
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -27,9 +29,14 @@ data class AdminUser(
             active = o.getBoolean("active"),
             expiresAt = if (o.isNull("expires_at")) null else o.getLong("expires_at"),
             note = o.optString("note", ""),
+            trafficMonth = o.optLong("traffic_month", 0),
+            trafficTotal = o.optLong("traffic_total", 0),
         )
     }
 }
+
+/** Список пользователей + трафик всего сервера (включая удалённых). */
+data class AdminOverview(val users: List<AdminUser>, val trafficMonth: Long, val trafficTotal: Long)
 
 /** Результат действия админа: пользователь и (если выдан) новый пароль. */
 data class AdminResult(val user: AdminUser?, val password: String?)
@@ -51,10 +58,20 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
     }
 
     // ---------- админка ----------
-    fun adminUsers(adminToken: String): List<AdminUser> =
+    fun adminOverview(adminToken: String): AdminOverview =
         request("GET", "/api/admin/users", token = adminToken).let { o ->
-            parse { o.getJSONArray("users").let { a -> (0 until a.length()).map { AdminUser.fromJson(a.getJSONObject(it)) } } }
+            parse {
+                val a = o.getJSONArray("users")
+                val t = o.optJSONObject("traffic")
+                AdminOverview(
+                    users = (0 until a.length()).map { AdminUser.fromJson(a.getJSONObject(it)) },
+                    trafficMonth = t?.optLong("month", 0) ?: 0,
+                    trafficTotal = t?.optLong("total", 0) ?: 0,
+                )
+            }
         }
+
+    fun adminUsers(adminToken: String): List<AdminUser> = adminOverview(adminToken).users
 
     fun adminCreate(adminToken: String, username: String, password: String, days: Int?, note: String): AdminResult {
         val body = JSONObject().put("username", username).put("password", password)

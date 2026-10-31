@@ -6,6 +6,7 @@ import io
 import os
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -59,12 +60,13 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     db = DB(s.data_dir / "panel.db")
     keys = RealityKeys.load_or_create(s.data_dir / "reality.json")
     if runner is None:
-        runner = XrayRunner(s.xray_bin, s.data_dir / "xray.json") if s.xray_enabled else NullRunner()
+        runner = (XrayRunner(s.xray_bin, s.data_dir / "xray.json", api=f"127.0.0.1:{s.xray_api_port}")
+                  if s.xray_enabled else NullRunner())
     limiter = RateLimiter(limit=5, window=60)
     apk_path = s.data_dir / "app" / "voozduh.apk"
     admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
-    tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry)
+    tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes)
 
     def sync() -> None:
         try:
@@ -72,10 +74,26 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         except Exception:
             log.exception("xray sync failed")
 
+    def collect_traffic() -> None:
+        """Переносит счётчики xray в базу (по месяцам)."""
+        try:
+            stats = runner.collect_traffic() if hasattr(runner, "collect_traffic") else {}
+            if stats:
+                db.add_traffic(stats, time.strftime("%Y-%m"))
+        except Exception:
+            log.exception("traffic collect failed")
+
+    def traffic_view() -> dict:
+        collect_traffic()  # свежие цифры на момент открытия админки
+        month = time.strftime("%Y-%m")
+        return {"month": db.traffic_by_user(month), "total": db.traffic_by_user(),
+                "sum_month": db.traffic_total(month), "sum_total": db.traffic_total()}
+
     async def ticker():
         while True:
             await asyncio.sleep(s.sync_interval)
             await asyncio.to_thread(sync)  # отключает просроченных + перезапускает упавший xray
+            await asyncio.to_thread(collect_traffic)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -85,6 +103,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        collect_traffic()  # не терять последнюю минуту при остановке панели
         runner.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -244,9 +263,13 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         if not hmac.compare_digest(str(data.get("fp", "")), admin_fingerprint()):
             raise HTTPException(401, "Нужен вход администратора")
 
-    def user_json(u) -> dict:
-        return {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
-                "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at}
+    def user_json(u, traffic: dict | None = None) -> dict:
+        d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
+             "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at}
+        if traffic is not None:
+            d["traffic_month"] = traffic["month"].get(u.id, 0)
+            d["traffic_total"] = traffic["total"].get(u.id, 0)
+        return d
 
     def check_new_user(username: str, password: str) -> None:
         if not USERNAME_RE.match(username):
@@ -272,7 +295,9 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     @app.get("/api/admin/users")
     def api_admin_users(request: Request):
         require_admin_api(request)
-        return {"users": [user_json(u) for u in db.list()], "xray": runner.running()}
+        t = traffic_view()
+        return {"users": [user_json(u, t) for u in db.list()], "xray": runner.running(),
+                "traffic": {"month": t["sum_month"], "total": t["sum_total"]}}
 
     @app.post("/api/admin/users")
     def api_admin_create(request: Request, body: UserIn):
@@ -367,7 +392,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         require_admin(request)
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
-            "panel_url": s.panel_url,
+            "panel_url": s.panel_url, "traffic": traffic_view(),
             "apk": apk_path.stat() if apk_path.exists() else None,
         })
 

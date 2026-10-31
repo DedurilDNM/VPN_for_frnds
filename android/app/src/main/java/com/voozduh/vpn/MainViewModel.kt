@@ -123,6 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         profile = null
         isAdmin = false
         adminUsers = emptyList()
+        adminTraffic = 0L to 0L
         adminOpen = false
     }
 
@@ -132,6 +133,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var adminOpen by mutableStateOf(false)
     var adminUsers by mutableStateOf<List<AdminUser>>(emptyList())
+        private set
+    /** Трафик сервера: за месяц to за всё время, байт. */
+    var adminTraffic by mutableStateOf(0L to 0L)
         private set
     var adminBusy by mutableStateOf(false)
         private set
@@ -144,25 +148,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (open) adminLoad()
     }
 
-    fun adminLoad() = adminCall { api, t -> adminUsers = api.adminUsers(t) }
+    fun adminLoad() = adminCall { api, t -> loadUsers(api, t) }
+
+    private fun loadUsers(api: PanelApi, token: String) {
+        val o = api.adminOverview(token)
+        adminUsers = o.users
+        adminTraffic = o.trafficMonth to o.trafficTotal
+    }
 
     fun adminCreate(username: String, password: String, days: Int?, note: String) = adminCall { api, t ->
         val r = api.adminCreate(t, username.trim(), password.trim(), days, note.trim())
         issued = r.user!!.username to r.password!!
-        adminUsers = api.adminUsers(t)
+        loadUsers(api, t)
     }
 
-    fun adminToggle(u: AdminUser) = adminCall { api, t -> api.adminToggle(t, u.id); adminUsers = api.adminUsers(t) }
+    fun adminToggle(u: AdminUser) = adminCall { api, t -> api.adminToggle(t, u.id); loadUsers(api, t) }
 
     fun adminNewPassword(u: AdminUser) = adminCall { api, t ->
         issued = u.username to api.adminPassword(t, u.id).password!!
     }
 
-    fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); adminUsers = api.adminUsers(t) }
+    fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
 
-    fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); adminUsers = api.adminUsers(t) }
+    fun adminRotate(u: AdminUser) = adminCall { api, t -> api.adminRotate(t, u.id); loadUsers(api, t) }
 
-    fun adminDelete(u: AdminUser) = adminCall { api, t -> api.adminDelete(t, u.id); adminUsers = api.adminUsers(t) }
+    fun adminDelete(u: AdminUser) = adminCall { api, t -> api.adminDelete(t, u.id); loadUsers(api, t) }
 
     /** Текст для отправки другу: где скачать, адрес сервера, логин и пароль. */
     fun shareText(username: String, password: String): String {

@@ -29,6 +29,7 @@ class Settings:
     xray_bin: str = "xray"
     xray_loglevel: str = "warning"
     xray_enabled: bool = True
+    xray_api_port: int = 10085   # API статистики Xray, только 127.0.0.1
     cookie_secure: bool = True
     sync_interval: int = 60
     title: str = "VOOZDUH VPN"
@@ -52,6 +53,7 @@ class Settings:
             xray_bin=e("XRAY_BIN", cls.xray_bin),
             xray_loglevel=e("XRAY_LOGLEVEL", cls.xray_loglevel),
             xray_enabled=_bool(e("XRAY_ENABLED"), True),
+            xray_api_port=int(e("XRAY_API_PORT", "10085")),
             cookie_secure=_bool(e("COOKIE_SECURE"), True),
             sync_interval=int(e("SYNC_INTERVAL", "60")),
             title=e("TITLE", cls.title),

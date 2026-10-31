@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -36,6 +37,7 @@ class XrayVpnService : VpnService() {
     private var pendingReconnect: Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var hasNetwork = true
+    @Volatile private var lastReconnect = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -80,29 +82,26 @@ class XrayVpnService : VpnService() {
     }
 
     /**
-     * Пересоздаёт туннель и ядро с нуля — то же, что выключить и включить VPN, но без мигания статуса.
-     * Новый TUN поднимается до закрытия старого, поэтому трафик приложений мимо VPN не утекает.
+     * Перезапускает ядро Xray на том же TUN — то же, что выкл/вкл, но VPN-интерфейс в системе не трогается
+     * (пересоздание интерфейса сбрасывает сеть у всех приложений). Дескриптор TUN ядро не закрывает
+     * (AndroidTun.Close в Xray пустой), поэтому новое ядро просто подхватывает тот же fd.
      */
-    private fun reconnect(reason: String) {
+    private fun reconnect(reason: String, force: Boolean = false) {
         pendingReconnect?.cancel()
         pendingReconnect = scope.launch {
             delay(RECONNECT_DEBOUNCE_MS) // сеть при переключении «дребезжит» — ждём, пока успокоится
             launch(serial) {
-                if (!running || stopRequested) return@launch
-                Log.w(TAG, "reconnect: $reason")
+                val pfd = tun
+                if (!running || stopRequested || pfd == null) return@launch
+                val now = System.currentTimeMillis()
+                if (!force && now - lastReconnect < MIN_RECONNECT_GAP_MS) return@launch // по пробе — не чаще раза в минуту
+                lastReconnect = now
+                Log.w(TAG, "restart core: $reason")
                 try {
                     val server = Store(this@XrayVpnService).profile?.server ?: error(getString(R.string.err_no_access))
-                    val old = tun
-                    val pfd = openTun()
-                    tun = pfd
-                    // старый TUN закрываем только после того, как Start остановит прежнее ядро (оно читает его fd)
-                    try {
-                        Xraycore.start(ConfigBuilder.build(server), pfd.fd)
-                    } finally {
-                        runCatching { old?.close() }
-                    }
+                    Xraycore.start(ConfigBuilder.build(server), pfd.fd) // Start сам останавливает прежнее ядро
                 } catch (e: Exception) {
-                    Log.e(TAG, "reconnect failed", e)
+                    Log.e(TAG, "restart failed", e)
                     cleanup()
                     VpnState.set(VpnStatus.Failed(e.message ?: e.toString()))
                     VpnTileService.refresh(this@XrayVpnService)
@@ -112,17 +111,23 @@ class XrayVpnService : VpnService() {
         }
     }
 
-    /** Раз в [CHECK_EVERY_MS] проверяет туннель; две неудачи подряд — пересоздаёт его. */
+    /**
+     * Раз в [CHECK_EVERY_MS] проверяет туннель; две неудачи подряд — перезапуск ядра.
+     * Действует, только если проба хоть раз прошла с момента подключения: сломанная проба не должна
+     * дёргать рабочий туннель.
+     */
     private fun startWatchdog() {
         watchdog?.cancel()
         watchdog = scope.launch {
             var fails = 0
+            var probeWorks = false
             while (isActive) {
                 delay(if (fails == 0) CHECK_EVERY_MS else RETRY_MS)
                 if (!running || stopRequested || !hasNetwork) { fails = 0; continue }
                 val ok = runCatching { Xraycore.probe(PROBE_URL, PROBE_TIMEOUT_MS) in 200..399 }.getOrDefault(false)
+                if (ok) probeWorks = true
                 fails = if (ok) 0 else fails + 1
-                if (fails >= 2) {
+                if (fails >= 2 && probeWorks) {
                     fails = 0
                     reconnect("probe failed")
                     pendingReconnect?.join()
@@ -131,18 +136,19 @@ class XrayVpnService : VpnService() {
         }
     }
 
-    /** Смена сети (Wi-Fi ↔ мобильная): старые соединения ядра мертвы — пересоздаём туннель сразу. */
+    /** Смена сети (Wi-Fi ↔ мобильная): соединения ядра через старую сеть мертвы — перезапускаем ядро. */
     private fun watchNetwork() {
         if (netCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             private var last: Network? = null   // приложение вне VPN, поэтому это физическая сеть
             override fun onAvailable(network: Network) {
+                // свой же VPN сменой сети не считаем — иначе перезапуск ядра мог бы зациклиться
+                if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
                 hasNetwork = true
-                setUnderlyingNetworks(arrayOf(network))
                 val prev = last
                 last = network
-                if (prev != null && prev != network) reconnect("network changed")
+                if (prev != null && prev != network) reconnect("network changed", force = true)
             }
             override fun onLost(network: Network) {
                 if (network == last) hasNetwork = false
@@ -240,6 +246,7 @@ class XrayVpnService : VpnService() {
         private const val CHECK_EVERY_MS = 40_000L
         private const val RETRY_MS = 10_000L
         private const val RECONNECT_DEBOUNCE_MS = 1_500L
+        private const val MIN_RECONNECT_GAP_MS = 60_000L
 
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, XrayVpnService::class.java))
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, XrayVpnService::class.java).setAction(ACTION_STOP))

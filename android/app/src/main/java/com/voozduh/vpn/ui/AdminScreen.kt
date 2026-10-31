@@ -43,6 +43,7 @@ import com.voozduh.vpn.AdminUser
 @Composable
 fun AdminScreen(
     users: List<AdminUser>,
+    traffic: Pair<Long, Long>,   // трафик сервера: за месяц, за всё время
     busy: Boolean,
     error: String?,
     issued: Pair<String, String>?,
@@ -70,6 +71,10 @@ fun AdminScreen(
             }
             Caption("ЧАСТНАЯ СЕТЬ")
             Display("ЛЮДИ", 54.sp)
+            Text(
+                "Трафик сервера: за месяц ${formatBytes(traffic.first)} · всего ${formatBytes(traffic.second)}",
+                color = Palette.Ink, fontSize = 14.sp,
+            )
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = Palette.Red, trackColor = Palette.Faded)
             else Spacer(Modifier.height(10.dp))
             if (error != null) Text(error, color = Palette.Red, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
@@ -102,6 +107,7 @@ fun AdminScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Доступ до: " + (u.expiresAt?.let { formatDate(it) } ?: "бессрочно"), color = Palette.Muted)
+                    Text("Трафик: за месяц ${formatBytes(u.trafficMonth)} · всего ${formatBytes(u.trafficTotal)}", color = Palette.Muted)
                     Spacer(Modifier.height(8.dp))
                     Action(if (u.enabled) "Выключить доступ" else "Включить доступ") { close(); onToggle(u) }
                     Action("Новый пароль (и поделиться)") { close(); onNewPassword(u) }
@@ -162,7 +168,8 @@ private fun UserRow(n: Int, u: AdminUser, onClick: () -> Unit) {
                 textDecoration = if (u.enabled) null else TextDecoration.LineThrough,
             )
             Text(
-                (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + (if (u.note.isNotBlank()) " · ${u.note}" else ""),
+                (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + " · ${formatBytes(u.trafficMonth)} за месяц" +
+                    (if (u.note.isNotBlank()) " · ${u.note}" else ""),
                 color = Palette.Ink, fontSize = 14.sp, maxLines = 1,
             )
         }

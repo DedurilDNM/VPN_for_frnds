@@ -75,6 +75,10 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys) -> dict:
         stream["xhttpSettings"] = {"path": xhttp_path(keys), "mode": "auto"}
     return {
         "log": {"loglevel": s.xray_loglevel},
+        # счётчики трафика по пользователям (email = логин); панель читает их через API на 127.0.0.1
+        "stats": {},
+        "api": {"tag": "api", "listen": f"127.0.0.1:{s.xray_api_port}", "services": ["StatsService"]},
+        "policy": {"levels": {"0": {"statsUserUplink": True, "statsUserDownlink": True}}},
         "inbounds": [{
             "tag": "vless-reality",
             "listen": "0.0.0.0",
@@ -100,14 +104,39 @@ class XrayError(RuntimeError):
     pass
 
 
+Traffic = dict[str, list[int]]  # логин -> [up, down] в байтах
+
+
+def parse_stats(text: str) -> Traffic:
+    """Разбирает вывод `xray api statsquery` (имена вида user>>>логин>>>traffic>>>uplink)."""
+    out: Traffic = {}
+    for item in json.loads(text or "{}").get("stat") or []:
+        parts = str(item.get("name", "")).split(">>>")
+        if len(parts) != 4 or parts[0] != "user" or parts[2] != "traffic":
+            continue
+        value = int(item.get("value") or 0)  # protojson отдаёт int64 строкой, нули опускает
+        pair = out.setdefault(parts[1], [0, 0])
+        pair[0 if parts[3] == "uplink" else 1] += value
+    return out
+
+
+def merge_traffic(into: Traffic, add: Traffic) -> Traffic:
+    for name, (up, down) in add.items():
+        pair = into.setdefault(name, [0, 0])
+        pair[0] += up
+        pair[1] += down
+    return into
+
+
 class XrayRunner:
     """Держит xray дочерним процессом; apply() валидирует конфиг и перезапускает только при изменениях."""
 
-    def __init__(self, binary: str, config_path: Path):
-        self.binary, self.config_path = binary, config_path
+    def __init__(self, binary: str, config_path: Path, api: str | None = None):
+        self.binary, self.config_path, self.api = binary, config_path, api
         self._proc: subprocess.Popen | None = None
         self._current: str | None = None
         self._lock = threading.Lock()
+        self._pending: Traffic = {}  # снято перед перезапуском xray, ещё не отдано панели
 
     def apply(self, config: dict) -> bool:
         text = json.dumps(config, indent=2)
@@ -123,6 +152,7 @@ class XrayRunner:
                 tmp.unlink(missing_ok=True)
                 raise XrayError(f"invalid xray config: {(r.stdout + r.stderr)[-500:]}")
             os.replace(tmp, self.config_path)
+            merge_traffic(self._pending, self._query())  # перезапуск обнулит счётчики — снимаем до него
             self._stop()
             self._proc = subprocess.Popen([self.binary, "run", "-c", str(self.config_path)])
             self._current = text
@@ -131,6 +161,27 @@ class XrayRunner:
 
     def running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
+
+    def collect_traffic(self) -> Traffic:
+        """Трафик с прошлого вызова (счётчики xray сбрасываются при чтении)."""
+        with self._lock:
+            out = merge_traffic(self._pending, self._query())
+            self._pending = {}
+            return out
+
+    def _query(self) -> Traffic:
+        if not self.api or not self.running():
+            return {}
+        try:
+            r = subprocess.run([self.binary, "api", "statsquery", f"--server={self.api}", "-pattern", "user>>>", "-reset"],
+                               capture_output=True, text=True, timeout=10)
+            if r.returncode != 0:
+                log.warning("xray statsquery failed: %s", (r.stdout + r.stderr)[-300:])
+                return {}
+            return parse_stats(r.stdout)
+        except (subprocess.SubprocessError, OSError, ValueError) as e:
+            log.warning("xray statsquery failed: %s", e)
+            return {}
 
     def _stop(self) -> None:
         if self._proc and self._proc.poll() is None:
@@ -153,6 +204,7 @@ class NullRunner:
 
     def __init__(self):
         self.applied: list[dict] = []
+        self.traffic: Traffic = {}  # тесты кладут сюда «счётчики xray»
 
     def apply(self, config: dict) -> bool:
         if self.applied and self.applied[-1] == config:
@@ -162,6 +214,10 @@ class NullRunner:
 
     def running(self) -> bool:
         return True
+
+    def collect_traffic(self) -> Traffic:
+        out, self.traffic = self.traffic, {}
+        return out
 
     def stop(self) -> None:
         pass

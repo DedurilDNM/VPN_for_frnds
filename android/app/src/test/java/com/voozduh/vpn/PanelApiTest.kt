@@ -126,7 +126,7 @@ class PanelApiTest {
             when {
                 path == "/api/login" -> 200 to """{"token":"T","profile":$profile,"admin":true,"admin_token":"ADM"}"""
                 path == "/api/admin/users" && headers["authorization"] == "Bearer ADM" ->
-                    200 to """{"users":[{"id":1,"username":"vasya","enabled":true,"active":true,"expires_at":null,"note":"","created_at":1}],"xray":true}"""
+                    200 to """{"users":[{"id":1,"username":"vasya","enabled":true,"active":true,"expires_at":null,"note":"","created_at":1,"traffic_month":5,"traffic_total":7}],"xray":true,"traffic":{"month":50,"total":70}}"""
                 path == "/api/admin/users/1/password" && method == "POST" ->
                     200 to """{"user":{"id":1,"username":"vasya","enabled":true,"active":true,"expires_at":null,"note":"","created_at":1},"password":"NEWPASS123"}"""
                 else -> 401 to """{"error":"Нужен вход администратора"}"""
@@ -137,6 +137,9 @@ class PanelApiTest {
             val users = api.adminUsers("ADM")
             assertEquals(listOf("vasya"), users.map { it.username })
             assertNull(users[0].expiresAt)
+            assertEquals(5L to 7L, users[0].trafficMonth to users[0].trafficTotal)
+            val o = api.adminOverview("ADM")
+            assertEquals(50L to 70L, o.trafficMonth to o.trafficTotal)
             assertEquals("NEWPASS123", api.adminPassword("ADM", 1).password)
             try {
                 api.adminUsers("WRONG")
