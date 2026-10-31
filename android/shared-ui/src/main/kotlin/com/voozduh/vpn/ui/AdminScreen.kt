@@ -58,6 +58,10 @@ fun AdminScreen(
     onTrusted: (AdminUser) -> Unit,
     onDevices: (AdminUser, Int) -> Unit,
     onDeleteDevice: (AdminUser, AdminDevice) -> Unit,
+    onCreateLink: (AdminUser, String) -> Unit,
+    issuedLink: Pair<String, String>?,      // название устройства, ссылка — показать и «Поделиться»
+    onIssuedLinkDismiss: () -> Unit,
+    onShareText: (String) -> Unit,
     onDelete: (AdminUser) -> Unit,
     onShare: (username: String, password: String) -> Unit,
     onIssuedDismiss: () -> Unit,
@@ -66,6 +70,7 @@ fun AdminScreen(
     var selected by remember { mutableStateOf<AdminUser?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var limitFor by remember { mutableStateOf<AdminUser?>(null) }
+    var linkFor by remember { mutableStateOf<AdminUser?>(null) }
 
     PosterBackground(bandAt = null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -123,8 +128,10 @@ fun AdminScreen(
                     Action("Продлить на 30 дней") { close(); onExpiry(u, 30) }
                     Action("Сделать бессрочным") { close(); onExpiry(u, null) }
                     if (!u.trusted) Action("Лимит устройств: ${u.maxDevices}") { close(); limitFor = u }
+                    Action("+ Ссылка для устройства (iPhone, Happ)") { close(); linkFor = u }
                     for (d in u.deviceList) {
                         val label = "${d.name.ifBlank { "устройство" }} (${platformName(d.platform)}) · ${formatDateTime(d.lastSeen)}"
+                        if (d.isLink && d.linkUrl.isNotBlank()) Action("Поделиться ссылкой: ${d.name}") { close(); onShareText(d.linkUrl) }
                         Action("Отключить: $label") {
                             close(); confirm = "Отключить у ${u.username} устройство «$label»?" to { onDeleteDevice(u, d) }
                         }
@@ -141,6 +148,41 @@ fun AdminScreen(
                 }
             },
             confirm = { DialogButton("Закрыть", Palette.Muted, onClick = close) },
+        )
+    }
+
+    linkFor?.let { u ->
+        var name by rememberSaveable { mutableStateOf("") }
+        PosterDialog(
+            title = "Ссылка",
+            onDismiss = { linkFor = null },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Отдельная ссылка для одного устройства ${u.username} (iPhone, Happ, v2RayTun). Считается в лимит, отключается отдельно.", color = Palette.Muted)
+                    Field(name, { name = it }, "Название, например «iPhone Маши»")
+                }
+            },
+            confirm = { DialogButton("Создать", Palette.Red) { linkFor = null; onCreateLink(u, name) } },
+            dismiss = { DialogButton("Отмена", Palette.Muted) { linkFor = null } },
+        )
+    }
+
+    issuedLink?.let { (name, url) ->
+        PosterDialog(
+            title = "Ссылка готова",
+            onDismiss = onIssuedLinkDismiss,
+            text = {
+                SelectionContainer {
+                    Column {
+                        Text(name, color = Palette.Ink, fontWeight = FontWeight.SemiBold)
+                        Text(url, color = Palette.Ink, fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Отправь её: добавляется в Happ или v2RayTun («+» → из буфера).", color = Palette.Muted, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirm = { DialogButton("Поделиться", Palette.Red) { onShareText(url) } },
+            dismiss = { DialogButton("Готово", Palette.Muted, onClick = onIssuedLinkDismiss) },
         )
     }
 
@@ -275,5 +317,6 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (String, String, I
 private fun platformName(p: String) = when (p) {
     "android" -> "Android"
     "windows" -> "Windows"
+    "link" -> "ссылка"
     else -> p.ifBlank { "?" }
 }

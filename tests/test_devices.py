@@ -133,3 +133,77 @@ def test_admin_api_device_list_and_delete(client):
     r = client.delete(f"/api/admin/users/{uid}/devices/{devs[0]['id']}", headers=h).json()
     assert r["user"]["devices"] == 0 and r["user"]["device_list"] == []
     assert client.delete(f"/api/admin/users/{uid}/devices/{devs[0]['id']}", headers=h).status_code == 404
+
+
+def _sub_uuid(client, url_or_token):
+    import base64
+    token = url_or_token.rsplit("/", 1)[-1]
+    r = client.get(f"/sub/{token}")
+    return r.status_code, (base64.b64decode(r.text).decode().split("://", 1)[1].split("@", 1)[0] if r.status_code == 200 else None)
+
+
+def test_per_device_links_count_in_limit_and_disconnect_one(admin, client, app, runner):
+    create(admin, username="ios2", password="pass123")
+    u = app.state.db.by_username("ios2")
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone Маши"})
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "iPad"})
+    page = admin.get("/adm/").text
+    assert "iPhone Маши (ссылка)" in page and "iPad (ссылка)" in page and "2 из 2" in page
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "лишний"})  # лимит 2 занят
+    assert "Лимит устройств (2) занят" in admin.get("/adm/").text
+
+    devs = {d.name: d for d in app.state.db.devices(u.id)}
+    code1, uuid1 = _sub_uuid(client, devs["iPhone Маши"].token)
+    code2, uuid2 = _sub_uuid(client, devs["iPad"].token)
+    assert code1 == code2 == 200 and uuid1 != uuid2  # у каждой ссылки свой ключ
+    clients = xray_clients(runner)
+    assert clients[uuid1] == f"ios2#{devs['iPhone Маши'].id}" and uuid2 in clients
+
+    admin.post(f"/adm/users/{u.id}/devices/{devs['iPhone Маши'].id}/delete")  # отключить один айфон
+    assert _sub_uuid(client, devs["iPhone Маши"].token)[0] == 404
+    assert uuid1 not in xray_clients(runner) and uuid2 in xray_clients(runner)
+
+
+def test_app_login_does_not_evict_links(admin, client, app):
+    create(admin, username="ios3", password="pass123")
+    u = app.state.db.by_username("ios3")
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone"})
+    a = login(client, "ios3", "ios3-phone-00001")
+    b = login(client, "ios3", "ios3-phone-00002")  # вытесняет второй телефон, но не ссылку
+    assert profile_status(client, a["token"]) == 401 and profile_status(client, b["token"]) == 200
+    link = next(d for d in app.state.db.devices(u.id) if d.platform == "link")
+    assert _sub_uuid(client, link.token)[0] == 200
+
+
+def test_app_login_refused_when_all_slots_are_links(admin, client, app):
+    create(admin, username="ios6", password="pass123")
+    u = app.state.db.by_username("ios6")
+    app.state.db.set_max_devices(u.id, 1)
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone"})
+    r = client.post("/api/login", json={"username": "ios6", "password": "pass123", "device_id": "ios6-phone-00001"})
+    assert r.status_code == 403 and "заняты ссылками" in r.json()["error"]
+    assert [d.platform for d in app.state.db.devices(u.id)] == ["link"]  # ссылку никто не выкинул
+
+
+def test_link_token_is_not_an_app_token_and_cabinet_shows_links(admin, client, app):
+    create(admin, username="ios4", password="pass123")
+    u = app.state.db.by_username("ios4")
+    admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone"})
+    link = app.state.db.devices(u.id)[0]
+    assert profile_status(client, link.token) == 401  # токен ссылки не годится для API приложения
+    admin.post("/adm/logout")
+    client.post("/login", data={"username": "ios4", "password": "pass123"})
+    page = client.get("/").text
+    assert "Твои ссылки" in page and f"/sub/{link.token}" in page and "happ://add/" in page
+
+
+def test_admin_api_create_link(client):
+    body = client.post("/api/login", json={"username": ADMIN[0], "password": ADMIN[1]}).json()
+    h = {"authorization": f"Bearer {body['admin_token']}"}
+    uid = client.post("/api/admin/users", json={"username": "ios5"}, headers=h).json()["user"]["id"]
+    r = client.post(f"/api/admin/users/{uid}/links", json={"name": "iPhone Пети"}, headers=h).json()
+    assert r["link"]["url"].startswith("https://vpn.test/sub/") and r["link"]["Happ"].startswith("happ://add/")
+    dev = r["user"]["device_list"][0]
+    assert dev["platform"] == "link" and dev["name"] == "iPhone Пети" and dev["link_url"] == r["link"]["url"]
+    client.post(f"/api/admin/users/{uid}/links", json={"name": "2"}, headers=h)
+    assert client.post(f"/api/admin/users/{uid}/links", json={"name": "3"}, headers=h).status_code == 409

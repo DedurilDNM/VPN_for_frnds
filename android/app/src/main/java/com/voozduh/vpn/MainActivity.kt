@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
                             users = vm.adminUsers, traffic = vm.adminTraffic, busy = vm.adminBusy, error = vm.adminError, issued = vm.issued,
                             onBack = { vm.openAdmin(false) }, onRefresh = vm::adminLoad,
                             onCreate = vm::adminCreate, onToggle = vm::adminToggle, onNewPassword = vm::adminNewPassword,
-                            onExpiry = vm::adminExpiry, onRotate = vm::adminRotate, onTrusted = vm::adminTrusted, onDevices = vm::adminDevices, onDeleteDevice = vm::adminDeleteDevice, onDelete = vm::adminDelete,
+                            onExpiry = vm::adminExpiry, onRotate = vm::adminRotate, onTrusted = vm::adminTrusted, onDevices = vm::adminDevices, onDeleteDevice = vm::adminDeleteDevice, onCreateLink = vm::adminCreateLink, issuedLink = vm.issuedLink,
+                            onIssuedLinkDismiss = { vm.issuedLink = null }, onShareText = ::share, onDelete = vm::adminDelete,
                             onShare = { name, pw -> share(vm.shareText(name, pw)) },
                             onIssuedDismiss = { vm.issued = null },
                         )

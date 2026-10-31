@@ -7,7 +7,7 @@ from .db import User
 from .xray import RealityKeys, client_flow, xhttp_path
 
 
-def vless_link(u: User, s: Settings, keys: RealityKeys) -> str:
+def vless_link(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, name: str = "") -> str:
     params = {"encryption": "none"}
     if client_flow(s):
         params["flow"] = client_flow(s)
@@ -16,15 +16,25 @@ def vless_link(u: User, s: Settings, keys: RealityKeys) -> str:
     if s.transport == "xhttp":
         params.update({"path": xhttp_path(keys), "mode": "auto"})
     q = urlencode(params)
-    return f"vless://{u.uuid}@{s.server_addr}:{s.vless_port}?{q}#{quote(s.title)}"
+    title = f"{s.title} · {name}" if name else s.title
+    return f"vless://{uuid or u.uuid}@{s.server_addr}:{s.vless_port}?{q}#{quote(title)}"
 
 
 def sub_url(u: User, s: Settings) -> str:
     return f"{s.panel_url}/sub/{u.sub_token}"
 
 
-def sub_body(u: User, s: Settings, keys: RealityKeys) -> str:
-    return base64.b64encode(vless_link(u, s, keys).encode()).decode()
+def sub_body(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, name: str = "") -> str:
+    return base64.b64encode(vless_link(u, s, keys, uuid, name).encode()).decode()
+
+
+def link_url(token: str, s: Settings) -> str:
+    """Подписка устройства-ссылки (свой ключ)."""
+    return f"{s.panel_url}/sub/{token}"
+
+
+def link_deep_links(url: str) -> dict[str, str]:
+    return {"Happ": f"happ://add/{url}", "v2RayTun": f"v2raytun://import/{url}"}
 
 
 def sub_headers(u: User, s: Settings) -> dict[str, str]:

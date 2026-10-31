@@ -43,8 +43,10 @@ navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execComm
   <td>{{ fmt_bytes(traffic.month.get(u.id, 0)) }} / {{ fmt_bytes(traffic.total.get(u.id, 0)) }}</td>
   <td>{% if u.trusted %}<span class="ok">любые + ссылки iPhone</span>{% else %}{{ devices.get(u.id, []) | length }} из {{ u.max_devices }}
     <form method="post" action="{{ admin }}/users/{{ u.id }}/devices" class="inline"><input name="max" size="2" inputmode="numeric" placeholder="{{ u.max_devices }}"><button>Лимит</button></form>
-    {% for d in devices.get(u.id, []) %}<div class="muted">{{ d.name or "устройство" }} ({{ d.platform or "?" }}) · {{ fmt_time(d.last_seen) }}
-      <form method="post" action="{{ admin }}/users/{{ u.id }}/devices/{{ d.id }}/delete" class="inline" onsubmit="return confirm('Отключить это устройство?')"><button class="link">Отключить</button></form></div>{% endfor %}{% endif %}</td>
+    {% for d in devices.get(u.id, []) %}<div class="muted">{{ d.name or "устройство" }} ({{ "ссылка" if d.platform == "link" else (d.platform or "?") }}) · {{ fmt_time(d.last_seen) }}
+      <form method="post" action="{{ admin }}/users/{{ u.id }}/devices/{{ d.id }}/delete" class="inline" onsubmit="return confirm('Отключить это устройство?')"><button class="link">Отключить</button></form>
+      {% if d.platform == "link" %}<details><summary>ссылка</summary><input readonly value="{{ link_url(d.token) }}" onclick="this.select()"></details>{% endif %}</div>{% endfor %}{% endif %}
+    <form method="post" action="{{ admin }}/users/{{ u.id }}/links" class="inline"><input name="name" size="10" placeholder="iPhone Маши"><button>+ Ссылка</button></form></td>
   <td>{{ u.note }}</td>
   <td class="actions">
     <form method="post" action="{{ admin }}/users/{{ u.id }}/toggle"><button>{{ "Выключить" if u.enabled else "Включить" }}</button></form>

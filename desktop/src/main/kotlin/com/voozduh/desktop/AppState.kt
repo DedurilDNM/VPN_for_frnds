@@ -276,6 +276,15 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     fun adminNewPassword(u: AdminUser) = adminCall { api, t -> issued = u.username to api.adminPassword(t, u.id).password!! }
     fun adminExpiry(u: AdminUser, days: Int?) = adminCall { api, t -> api.adminExpiry(t, u.id, days); loadUsers(api, t) }
     fun adminDevices(u: AdminUser, max: Int) = adminCall { api, t -> api.adminDevices(t, u.id, max); loadUsers(api, t) }
+    /** Выданная ссылка: название устройства и адрес подписки. */
+    var issuedLink by mutableStateOf<Pair<String, String>?>(null)
+
+    fun adminCreateLink(u: AdminUser, name: String) = adminCall { api, t ->
+        val r = api.adminCreateLink(t, u.id, name)
+        issuedLink = r.name to r.url
+        loadUsers(api, t)
+    }
+
     fun adminDeleteDevice(u: AdminUser, d: com.voozduh.vpn.AdminDevice) =
         adminCall { api, t -> api.adminDeleteDevice(t, u.id, d.id); loadUsers(api, t) }
     fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }

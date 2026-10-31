@@ -84,6 +84,13 @@ class UserExists(Exception):
     pass
 
 
+class DeviceLimit(Exception):
+    """Все слоты устройств заняты (ссылками — их отключает только админ)."""
+
+
+LINK = "link"  # platform устройства-ссылки (подписка для Happ/v2RayTun)
+
+
 class DB:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -199,22 +206,48 @@ class DB:
 
     def device_login(self, u: User, device_id: str, platform: str = "", name: str = "") -> Device:
         """Вход с устройства: прежнее устройство — новый токен; новое — свой uuid, сверх лимита
-        отключается самое давно не использованное."""
+        отключается самое давно не использованное приложение. Ссылки (выдал админ) сами не вытесняются:
+        если все слоты заняты ссылками — DeviceLimit."""
         now = int(time.time())
         token = secrets.token_urlsafe(24)
         rows = self._q("UPDATE devices SET token=?, last_seen=?, platform=?, name=? WHERE user_id=? AND device_id=?"
-                       " RETURNING *", (token, now, platform, name, u.id, device_id))
+                       " AND platform != ? RETURNING *", (token, now, platform, name, u.id, device_id, LINK))
         if rows:
             return Device(**dict(rows[0]))
-        for old in self.devices(u.id)[max(u.max_devices - 1, 0):]:
+        devs = self.devices(u.id)
+        apps = [d for d in devs if d.platform != LINK]  # недавно использованные — первыми
+        extra = len(devs) - (u.max_devices - 1)
+        if extra > len(apps):
+            raise DeviceLimit(u.max_devices)
+        for old in (apps[-extra:] if extra > 0 else []):
             self._q("DELETE FROM devices WHERE id=?", (old.id,))
         rows = self._q("INSERT INTO devices(user_id,device_id,platform,name,uuid,token,created_at,last_seen)"
                        " VALUES(?,?,?,?,?,?,?,?) RETURNING *",
                        (u.id, device_id, platform, name, str(uuid.uuid4()), token, now, now))
         return Device(**dict(rows[0]))
 
+    def create_link(self, u: User, name: str) -> Device:
+        """Ссылка-подписка для устройства (Happ/v2RayTun): свой uuid и токен, считается в лимит устройств."""
+        if not u.trusted and len(self.devices(u.id)) >= u.max_devices:
+            raise DeviceLimit(u.max_devices)
+        now = int(time.time())
+        rows = self._q("INSERT INTO devices(user_id,device_id,platform,name,uuid,token,created_at,last_seen)"
+                       " VALUES(?,?,?,?,?,?,?,?) RETURNING *",
+                       (u.id, "link:" + secrets.token_hex(8), LINK, name, str(uuid.uuid4()),
+                        secrets.token_urlsafe(24), now, now))
+        return Device(**dict(rows[0]))
+
+    def by_link_token(self, token: str) -> tuple[User, Device] | None:
+        rows = self._q("SELECT * FROM devices WHERE token=? AND platform=?", (token, LINK))
+        if not rows:
+            return None
+        d = Device(**dict(rows[0]))
+        u = self.get(d.user_id)
+        return (u, d) if u else None
+
     def by_device_token(self, token: str) -> tuple[User, Device] | None:
-        rows = self._q("SELECT * FROM devices WHERE token=?", (token,))
+        """Токен приложения (не ссылки)."""
+        rows = self._q("SELECT * FROM devices WHERE token=? AND platform != ?", (token, LINK))
         if not rows:
             return None
         d = Device(**dict(rows[0]))

@@ -46,7 +46,9 @@ fun main() = application {
                     onBack = { state.openAdmin(false) }, onRefresh = state::adminLoad,
                     onCreate = state::adminCreate, onToggle = state::adminToggle, onNewPassword = state::adminNewPassword,
                     onExpiry = state::adminExpiry, onRotate = state::adminRotate, onTrusted = state::adminTrusted,
-                    onDevices = state::adminDevices, onDeleteDevice = state::adminDeleteDevice, onDelete = state::adminDelete,
+                    onDevices = state::adminDevices, onDeleteDevice = state::adminDeleteDevice, onCreateLink = state::adminCreateLink, issuedLink = state.issuedLink,
+                    onIssuedLinkDismiss = { state.issuedLink = null },
+                    onShareText = { clipboard.setText(AnnotatedString(it)) }, onDelete = state::adminDelete,
                     onShare = { name, pw -> clipboard.setText(AnnotatedString(state.shareText(name, pw))) },
                     onIssuedDismiss = { state.issued = null },
                 )

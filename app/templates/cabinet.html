@@ -26,6 +26,17 @@
   <p class="muted">Установка без прав администратора. Войди тем же логином и паролем{% if not u.trusted %} — это второе устройство (телефон + ПК){% endif %}.</p>
 </div>
 {% endif %}
+{% if my_links %}
+<div class="card">
+  <h2>Твои ссылки (iPhone и другие приложения)</h2>
+  <p class="muted">Каждая ссылка — одно устройство. Добавь её в Happ или v2RayTun: «+» → из буфера или кнопкой ниже.</p>
+  {% for l in my_links %}
+  <p><b>{{ l.name }}</b></p>
+  <div class="row"><input readonly value="{{ l.url }}" onclick="this.select()"></div>
+  <div class="btns">{% for name, url in l.deep.items() %}<a class="btn" href="{{ url }}">Открыть в {{ name }}</a>{% endfor %}</div>
+  {% endfor %}
+</div>
+{% endif %}
 {% if u.trusted %}
 <div class="card">
   {% if has_apk %}<p class="muted">iPhone или другое приложение:</p>{% endif %}

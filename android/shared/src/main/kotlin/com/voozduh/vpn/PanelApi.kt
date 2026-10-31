@@ -11,7 +11,12 @@ class ApiException(val code: Int, message: String) : IOException(message)
 data class LoginResult(val token: String, val profile: Profile, val adminToken: String? = null)
 
 /** Устройство пользователя (свой ключ VLESS). */
-data class AdminDevice(val id: Int, val platform: String, val name: String, val lastSeen: Long)
+data class AdminDevice(val id: Int, val platform: String, val name: String, val lastSeen: Long, val linkUrl: String = "") {
+    val isLink get() = platform == "link"
+}
+
+/** Выданная ссылка-подписка для устройства. */
+data class LinkResult(val user: AdminUser?, val name: String, val url: String)
 
 /** Пользователь в админке приложения. */
 data class AdminUser(
@@ -44,7 +49,8 @@ data class AdminUser(
             deviceList = o.optJSONArray("device_list")?.let { a ->
                 (0 until a.length()).map { i ->
                     a.getJSONObject(i).let { d ->
-                        AdminDevice(d.getInt("id"), d.optString("platform"), d.optString("name"), d.optLong("last_seen"))
+                        AdminDevice(d.getInt("id"), d.optString("platform"), d.optString("name"), d.optLong("last_seen"),
+                            d.optString("link_url", ""))
                     }
                 }
             } ?: emptyList(),
@@ -111,6 +117,14 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
 
     fun adminDevices(adminToken: String, id: Int, max: Int) =
         adminResult(request("POST", "/api/admin/users/$id/devices", JSONObject().put("max", max).toString(), adminToken))
+
+    fun adminCreateLink(adminToken: String, id: Int, name: String): LinkResult {
+        val o = request("POST", "/api/admin/users/$id/links", JSONObject().put("name", name).toString(), adminToken)
+        return parse {
+            val l = o.getJSONObject("link")
+            LinkResult(o.optJSONObject("user")?.let { AdminUser.fromJson(it) }, l.getString("name"), l.getString("url"))
+        }
+    }
 
     fun adminDeleteDevice(adminToken: String, id: Int, deviceId: Int) =
         adminResult(request("DELETE", "/api/admin/users/$id/devices/$deviceId", token = adminToken))

@@ -27,7 +27,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import links, sysinfo
 from .config import Settings
-from .db import DB, UserExists
+from .db import DB, LINK, DeviceLimit, UserExists
 from .security import RateLimiter, generate_password
 from .xray import NullRunner, RealityKeys, XrayRunner, build_config
 
@@ -85,7 +85,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     admin_signer = URLSafeTimedSerializer(s.secret_key, salt="admin-api")
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes,
-                           fmt_time=links.fmt_time)
+                           fmt_time=links.fmt_time, link_url=lambda token: links.link_url(token, s))
 
     def sync() -> None:
         try:
@@ -182,6 +182,9 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         # ссылки (подписка, Happ/v2RayTun, вход одной кнопкой) — только проверенным: их можно размножить
         return tpl.TemplateResponse(request, "cabinet.html", {
             "u": u, "has_apk": apk_path.exists(), "has_windows": windows_meta() is not None,
+            "my_links": [{"name": d.name, "url": links.link_url(d.token, s),
+                          "deep": links.link_deep_links(links.link_url(d.token, s))}
+                         for d in db.devices(u.id) if d.platform == LINK],
             "sub_url": links.sub_url(u, s) if u.trusted else None,
             "deep": links.deep_links(u, s) if u.trusted else {},
             "app_link": links.app_link(u, s) if u.trusted else None,
@@ -225,8 +228,16 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
 
     @app.get("/sub/{token}")
     def subscription(token: str):
+        found = db.by_link_token(token)
+        if found:  # ссылка конкретного устройства — свой ключ, «последний раз» = последнее обновление подписки
+            u, d = found
+            if not u.is_active():
+                raise HTTPException(404)
+            if time.time() - d.last_seen > 300:
+                db.touch_device(d.id)
+            return PlainTextResponse(links.sub_body(u, s, keys, d.uuid, d.name), headers=links.sub_headers(u, s))
         u = db.by_token(token)
-        if not u or not u.is_active() or not u.trusted:  # остальным — только приложение (одно устройство)
+        if not u or not u.is_active() or not u.trusted:  # общая ссылка — только у «проверенных» (старый способ)
             raise HTTPException(404)
         return PlainTextResponse(links.sub_body(u, s, keys), headers=links.sub_headers(u, s))
 
@@ -363,7 +374,10 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             # лимит устройств: своё устройство — свои ключи; сверх лимита отключается давно не использованное.
             # Старые версии приложения (без device_id) работают на общем ключе — он перевыпускается.
             db.rotate_legacy(u.id)
-            d = db.device_login(u, body.device_id, body.platform.strip()[:16], body.device_name.strip()[:64])
+            try:
+                d = db.device_login(u, body.device_id, body.platform.strip()[:16], body.device_name.strip()[:64])
+            except DeviceLimit:
+                return api_error(403, "Все устройства этого аккаунта заняты ссылками — попроси админа освободить место")
             sync()
             return {"token": d.token, "profile": links.profile(u, s, keys, uuid=d.uuid), "admin": False}
         # старая версия приложения: одно устройство на общем ключе
@@ -436,7 +450,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
              "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted,
              "max_devices": u.max_devices, "devices": len(devs := db.devices(u.id)),
-             "device_list": [{"id": d.id, "platform": d.platform, "name": d.name, "last_seen": d.last_seen} for d in devs]}
+             "device_list": [{"id": d.id, "platform": d.platform, "name": d.name, "last_seen": d.last_seen,
+                              **({"link_url": links.link_url(d.token, s)} if d.platform == LINK else {})} for d in devs]}
         if traffic is not None:
             d["traffic_month"] = traffic["month"].get(u.id, 0)
             d["traffic_total"] = traffic["total"].get(u.id, 0)
@@ -523,6 +538,25 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         db.set_max_devices(u.id, check_max_devices(body.max))
         sync()
         return {"user": user_json(db.get(u.id))}
+
+    class LinkIn(BaseModel):
+        name: str = ""
+
+    def create_link(u, name: str):
+        name = name.strip()[:40] or "Устройство"
+        try:
+            d = db.create_link(u, name)
+        except DeviceLimit:
+            raise HTTPException(409, f"Лимит устройств ({u.max_devices}) занят — отключи одно или подними лимит")
+        sync()
+        return d
+
+    @app.post("/api/admin/users/{user_id}/links")
+    def api_admin_create_link(request: Request, user_id: int, body: LinkIn):
+        u = api_user(request, user_id)
+        d = create_link(u, body.name)
+        url = links.link_url(d.token, s)
+        return {"user": user_json(db.get(u.id)), "link": {"name": d.name, "url": url, **links.link_deep_links(url)}}
 
     @app.delete("/api/admin/users/{user_id}/devices/{device_pk}")
     def api_admin_device_delete(request: Request, user_id: int, device_pk: int):
@@ -794,6 +828,19 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         finally:
             speed["at"], speed["running"] = time.time(), False
         return redirect(A + "/status")
+
+    @app.post(A + "/users/{user_id}/links")
+    def admin_create_link(request: Request, user_id: int, name: str = Form("")):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        try:
+            d = create_link(u, name)
+        except HTTPException as e:
+            flash(request, str(e.detail))
+            return redirect(A + "/")
+        flash(request, f"Ссылка для «{d.name}» ({u.username}): {links.link_url(d.token, s)} — отправь её, "
+                       "добавляется в Happ или v2RayTun")
+        return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/devices/{device_pk}/delete")
     def admin_device_delete(request: Request, user_id: int, device_pk: int):
