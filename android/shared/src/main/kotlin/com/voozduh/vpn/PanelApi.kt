@@ -32,6 +32,8 @@ data class AdminUser(
     val devices: Int = 0,         // сколько устройств сейчас
     val maxDevices: Int = 2,      // лимит устройств
     val deviceList: List<AdminDevice> = emptyList(),
+    val monthlyGb: Int? = null,     // лимит ГБ в месяц
+    val quotaExceeded: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -54,6 +56,8 @@ data class AdminUser(
                     }
                 }
             } ?: emptyList(),
+            monthlyGb = if (o.isNull("monthly_gb") || !o.has("monthly_gb")) null else o.getInt("monthly_gb"),
+            quotaExceeded = o.optBoolean("quota_exceeded", false),
         )
     }
 }
@@ -117,6 +121,9 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
 
     fun adminDevices(adminToken: String, id: Int, max: Int) =
         adminResult(request("POST", "/api/admin/users/$id/devices", JSONObject().put("max", max).toString(), adminToken))
+
+    fun adminQuota(adminToken: String, id: Int, gb: Int?) =
+        adminResult(request("POST", "/api/admin/users/$id/quota", JSONObject().put("gb", gb ?: JSONObject.NULL).toString(), adminToken))
 
     fun adminCreateLink(adminToken: String, id: Int, name: String): LinkResult {
         val o = request("POST", "/api/admin/users/$id/links", JSONObject().put("name", name).toString(), adminToken)

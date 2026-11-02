@@ -254,6 +254,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadUsers(api, t)
     }
 
+    fun adminQuota(u: AdminUser, gb: Int?) = adminCall { api, t -> api.adminQuota(t, u.id, gb); loadUsers(api, t) }
+
     fun adminDeleteDevice(u: AdminUser, d: com.voozduh.vpn.AdminDevice) =
         adminCall { api, t -> api.adminDeleteDevice(t, u.id, d.id); loadUsers(api, t) }
     fun adminTrusted(u: AdminUser) = adminCall { api, t -> api.adminTrusted(t, u.id); loadUsers(api, t) }

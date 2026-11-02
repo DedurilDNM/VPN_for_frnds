@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
     note TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     trusted INTEGER NOT NULL DEFAULT 0, -- 1: ссылки для Happ/v2RayTun и без лимита устройств
-    max_devices INTEGER NOT NULL DEFAULT 2
+    max_devices INTEGER NOT NULL DEFAULT 2,
+    monthly_gb INTEGER,                 -- лимит трафика на месяц, ГБ; NULL — без лимита
+    quota_month TEXT                    -- YYYY-MM, в котором лимит исчерпан (доступ закрыт до конца месяца)
 );
 CREATE TABLE IF NOT EXISTS devices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,12 +61,18 @@ class User:
     created_at: int
     trusted: bool = False
     max_devices: int = 2
+    monthly_gb: int | None = None
+    quota_month: str | None = None
 
     def is_expired(self, now: float | None = None) -> bool:
         return self.expires_at is not None and self.expires_at <= (now or time.time())
 
+    def quota_exceeded(self, now: float | None = None) -> bool:
+        """Лимит трафика исчерпан в текущем месяце (с 1-го числа доступ возвращается сам)."""
+        return self.quota_month is not None and self.quota_month == time.strftime("%Y-%m", time.localtime(now))
+
     def is_active(self, now: float | None = None) -> bool:
-        return self.enabled and not self.is_expired(now)
+        return self.enabled and not self.is_expired(now) and not self.quota_exceeded(now)
 
 
 @dataclass
@@ -88,6 +96,7 @@ class DeviceLimit(Exception):
     """Все слоты устройств заняты (ссылками — их отключает только админ)."""
 
 
+GB = 1024 ** 3
 LINK = "link"  # platform устройства-ссылки (подписка для Happ/v2RayTun)
 
 
@@ -105,6 +114,9 @@ class DB:
                 self._conn.execute("ALTER TABLE users ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0")
             if "max_devices" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN max_devices INTEGER NOT NULL DEFAULT 2")
+            if "monthly_gb" not in cols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN monthly_gb INTEGER")
+                self._conn.execute("ALTER TABLE users ADD COLUMN quota_month TEXT")
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -118,6 +130,8 @@ class DB:
         d["enabled"] = bool(d["enabled"])
         d["trusted"] = bool(d.get("trusted", 0))
         d.setdefault("max_devices", 2)
+        d.setdefault("monthly_gb", None)
+        d.setdefault("quota_month", None)
         return User(**d)
 
     def create_user(self, username: str, password: str, days: int | None = None, note: str = "",
@@ -264,7 +278,7 @@ class DB:
     def add_traffic(self, stats: dict, month: str) -> None:
         """stats: логин -> [up, down] с прошлого сбора. Удалённых (неизвестных) пропускаем."""
         for name, (up, down) in stats.items():
-            u = self.by_username(name)
+            u = self.by_username(name.split("#", 1)[0])  # логин#устройство -> логин
             if u and (up or down):
                 self._q("INSERT INTO traffic(user_id,month,up,down) VALUES(?,?,?,?)"
                         " ON CONFLICT(user_id,month) DO UPDATE SET up=up+excluded.up, down=down+excluded.down",
@@ -274,6 +288,24 @@ class DB:
         """user_id -> байт (вверх+вниз) за месяц или за всё время."""
         sql = "SELECT user_id, SUM(up+down) AS b FROM traffic" + (" WHERE month=?" if month else "") + " GROUP BY user_id"
         return {r["user_id"]: r["b"] for r in self._q(sql, (month,) if month else ())}
+
+    # ---------- лимит трафика на месяц ----------
+    def set_quota(self, user_id: int, gb: int | None, month: str) -> None:
+        """Новый лимит; если с ним доступ снова в рамках — открываем сразу, не ждём 1-го числа."""
+        self._q("UPDATE users SET monthly_gb=? WHERE id=?", (gb, user_id))
+        used = self.traffic_by_user(month).get(user_id, 0)
+        if gb is None or used < gb * GB:
+            self._q("UPDATE users SET quota_month=NULL WHERE id=?", (user_id,))
+
+    def enforce_quotas(self, month: str) -> "list[str]":
+        """Закрывает доступ тем, кто исчерпал лимит месяца. Возвращает их логины (нужна синхронизация xray)."""
+        used = self.traffic_by_user(month)
+        closed = []
+        for u in self.list():
+            if u.monthly_gb and u.quota_month != month and used.get(u.id, 0) >= u.monthly_gb * GB:
+                self._q("UPDATE users SET quota_month=? WHERE id=?", (month, u.id))
+                closed.append(u.username)
+        return closed
 
     def traffic_total(self, month: str | None = None) -> int:
         """Весь трафик сервера (включая удалённых пользователей) за месяц или за всё время."""

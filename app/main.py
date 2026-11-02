@@ -94,13 +94,21 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             log.exception("xray sync failed")
 
     def collect_traffic() -> None:
-        """Переносит счётчики xray в базу (по месяцам)."""
+        """Переносит счётчики xray в базу (по месяцам) и закрывает доступ исчерпавшим месячный лимит."""
         try:
             stats = runner.collect_traffic() if hasattr(runner, "collect_traffic") else {}
+            month = time.strftime("%Y-%m")
             if stats:
-                db.add_traffic(stats, time.strftime("%Y-%m"))
+                db.add_traffic(stats, month)
+            closed = db.enforce_quotas(month)
+            if closed:
+                log.info("monthly traffic limit reached: %s", ", ".join(closed))
+                sync()  # убрать их ключи (и ссылки) из xray — соединения рвутся сразу
         except Exception:
             log.exception("traffic collect failed")
+
+    def prof(u, uuid: str | None = None) -> dict:
+        return links.profile(u, s, keys, uuid=uuid, used_month=db.traffic_by_user(time.strftime("%Y-%m")).get(u.id, 0))
 
     def traffic_view() -> dict:
         collect_traffic()  # свежие цифры на момент открытия админки
@@ -182,6 +190,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         # ссылки (подписка, Happ/v2RayTun, вход одной кнопкой) — только проверенным: их можно размножить
         return tpl.TemplateResponse(request, "cabinet.html", {
             "u": u, "has_apk": apk_path.exists(), "has_windows": windows_meta() is not None,
+            "used_month": db.traffic_by_user(time.strftime("%Y-%m")).get(u.id, 0),
             "my_links": [{"id": d.id, "name": d.name, "url": links.link_url(d.token, s),
                           "deep": links.link_deep_links(links.link_url(d.token, s))}
                          for d in db.devices(u.id) if d.platform == LINK],
@@ -371,13 +380,13 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             if not u:
                 u = db.create_user(s.admin_user, generate_password(24), None, "админ", trusted=True)
                 sync()
-            return {"token": u.sub_token, "profile": links.profile(u, s, keys),
+            return {"token": u.sub_token, "profile": prof(u),
                     "admin": True, "admin_token": admin_signer.dumps({"fp": admin_fingerprint()})}
         u = db.authenticate(username, body.password)
         if not u:
             return api_error(401, "Неверный логин или пароль")
         if u.trusted:  # проверенным — без лимита, общий ключ (как у ссылок)
-            return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
+            return {"token": u.sub_token, "profile": prof(u), "admin": False}
         if body.device_id:
             if not DEVICE_ID_RE.match(body.device_id):
                 return api_error(400, "Неверный id устройства")
@@ -389,12 +398,12 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             except DeviceLimit:
                 return api_error(403, "Все устройства этого аккаунта заняты ссылками — попроси админа освободить место")
             sync()
-            return {"token": d.token, "profile": links.profile(u, s, keys, uuid=d.uuid), "admin": False}
+            return {"token": d.token, "profile": prof(u, d.uuid), "admin": False}
         # старая версия приложения: одно устройство на общем ключе
         db.rotate_legacy(u.id)
         sync()
         u = db.get(u.id)
-        return {"token": u.sub_token, "profile": links.profile(u, s, keys), "admin": False}
+        return {"token": u.sub_token, "profile": prof(u), "admin": False}
 
     @app.get("/api/profile")
     def api_profile(request: Request):
@@ -402,7 +411,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         if not found:
             return api_error(401, "Вход выполнен на другом устройстве или доступ отключён — войди заново")
         u, d = found
-        return links.profile(u, s, keys, uuid=d.uuid if d else None)
+        return prof(u, d.uuid if d else None)
 
     @app.get("/api/app/version")
     def api_app_version(request: Request, platform: str = "android"):
@@ -460,6 +469,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         d = {"id": u.id, "username": u.username, "enabled": u.enabled, "active": u.is_active(),
              "expires_at": u.expires_at, "note": u.note, "created_at": u.created_at, "trusted": u.trusted,
              "max_devices": u.max_devices, "devices": len(devs := db.devices(u.id)),
+             "monthly_gb": u.monthly_gb, "quota_exceeded": u.quota_exceeded(),
              "device_list": [{"id": d.id, "platform": d.platform, "name": d.name, "last_seen": d.last_seen,
                               **({"link_url": links.link_url(d.token, s)} if d.platform == LINK else {})} for d in devs]}
         if traffic is not None:
@@ -561,6 +571,25 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         sync()
         return d
 
+    class QuotaIn(BaseModel):
+        gb: int | None = None
+
+    def check_quota(gb: int | None) -> int | None:
+        if gb is not None and not 1 <= gb <= 100_000:
+            raise HTTPException(400, "Лимит: 1–100000 ГБ или пусто (без лимита)")
+        return gb
+
+    def apply_quota(u, gb: int | None) -> None:
+        db.set_quota(u.id, check_quota(gb), time.strftime("%Y-%m"))
+        collect_traffic()  # если лимит уже превышен — закрыть сразу
+        sync()
+
+    @app.post("/api/admin/users/{user_id}/quota")
+    def api_admin_quota(request: Request, user_id: int, body: QuotaIn):
+        u = api_user(request, user_id)
+        apply_quota(u, body.gb)
+        return {"user": user_json(db.get(u.id), traffic_view())}
+
     @app.post("/api/admin/users/{user_id}/links")
     def api_admin_create_link(request: Request, user_id: int, body: LinkIn):
         u = api_user(request, user_id)
@@ -633,9 +662,10 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     @app.get(A + "/", response_class=HTMLResponse)
     def admin_index(request: Request):
         require_admin(request)
+        traffic = traffic_view()  # сначала сбор трафика: он может закрыть доступ по лимиту
         return tpl.TemplateResponse(request, "admin_users.html", {
             "users": db.list(), "msg": pop_flash(request), "xray": runner.running(),
-            "panel_url": s.panel_url, "traffic": traffic_view(), "devices": db.all_devices(),
+            "panel_url": s.panel_url, "traffic": traffic, "devices": db.all_devices(),
             "apk": apk_path.stat() if apk_path.exists() else None, "apk_meta": apk_meta(), "win_meta": windows_meta(),
             "release_token": release_token(),
             "weak_admin_password": len(s.admin_password) < 12,
@@ -838,6 +868,19 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         finally:
             speed["at"], speed["running"] = time.time(), False
         return redirect(A + "/status")
+
+    @app.post(A + "/users/{user_id}/quota")
+    def admin_quota(request: Request, user_id: int, gb: str = Form("")):
+        require_admin(request)
+        u = get_user_or_404(user_id)
+        try:
+            value = int(gb.strip()) if gb.strip() else None
+            apply_quota(u, value)
+        except (ValueError, HTTPException):
+            flash(request, "Лимит: число ГБ (1–100000) или пусто — без лимита")
+            return redirect(A + "/")
+        flash(request, f"{u.username}: лимит {value} ГБ в месяц" if value else f"{u.username}: без лимита трафика")
+        return redirect(A + "/")
 
     @app.post(A + "/users/{user_id}/links")
     def admin_create_link(request: Request, user_id: int, name: str = Form("")):

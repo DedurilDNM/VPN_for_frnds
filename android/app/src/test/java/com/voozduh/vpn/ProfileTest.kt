@@ -29,4 +29,19 @@ class ProfileTest {
         assertNull(p.server)
         assertEquals(p, Profile.fromJson(p.toJson()))
     }
+
+    @Test
+    fun quotaFieldsRoundTrip() {
+        val o = JSONObject("""{"username":"a","expires_at":null,"active":false,"server":null,
+            "reason":"quota","traffic_month":1234,"monthly_gb":30}""")
+        val p = Profile.fromJson(o)
+        org.junit.Assert.assertEquals("quota", p.reason)
+        org.junit.Assert.assertEquals(1234L, p.trafficMonth)
+        org.junit.Assert.assertEquals(30, p.monthlyGb)
+        org.junit.Assert.assertEquals(p, Profile.fromJson(p.toJson()))
+        // старый сервер без этих полей
+        val old = Profile.fromJson(JSONObject("""{"username":"a","expires_at":null,"active":true,"server":null}"""))
+        org.junit.Assert.assertEquals(null, old.monthlyGb)
+        org.junit.Assert.assertEquals(null, old.reason)
+    }
 }

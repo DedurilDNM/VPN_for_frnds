@@ -187,6 +187,8 @@ class PanelApiTest {
         assertEquals(null, api.adminExpiry(adm, id, null).user!!.expiresAt)
         assertEquals("secret777", api.adminPassword(adm, id, "secret777").password)
         assertEquals(3, api.adminDevices(adm, id, 3).user!!.maxDevices)
+        assertEquals(30, api.adminQuota(adm, id, 30).user!!.monthlyGb)
+        assertEquals(null, api.adminQuota(adm, id, null).user!!.monthlyGb)
         assertEquals(true, api.adminTrusted(adm, id).user!!.trusted)
         assertEquals(false, api.adminTrusted(adm, id).user!!.trusted)
         api.adminRotate(adm, id)

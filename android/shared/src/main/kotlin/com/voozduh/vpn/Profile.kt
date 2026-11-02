@@ -41,12 +41,18 @@ data class Profile(
     val expiresAt: Long?,   // unix-время, null = бессрочно
     val active: Boolean,
     val server: Server?,
+    val reason: String? = null,      // почему нет доступа: disabled / expired / quota
+    val trafficMonth: Long = 0,      // байт за текущий месяц
+    val monthlyGb: Int? = null,      // лимит ГБ в месяц, null — без лимита
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("username", username)
         .put("expires_at", expiresAt ?: JSONObject.NULL)
         .put("active", active)
         .put("server", server?.toJson() ?: JSONObject.NULL)
+        .put("reason", reason ?: JSONObject.NULL)
+        .put("traffic_month", trafficMonth)
+        .put("monthly_gb", monthlyGb ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject) = Profile(
@@ -54,6 +60,9 @@ data class Profile(
             expiresAt = if (o.isNull("expires_at")) null else o.getLong("expires_at"),
             active = o.getBoolean("active"),
             server = if (o.isNull("server")) null else Server.fromJson(o.getJSONObject("server")),
+            reason = if (o.isNull("reason")) null else o.optString("reason").ifBlank { null },
+            trafficMonth = o.optLong("traffic_month", 0),
+            monthlyGb = if (o.isNull("monthly_gb") || !o.has("monthly_gb")) null else o.getInt("monthly_gb"),
         )
     }
 }

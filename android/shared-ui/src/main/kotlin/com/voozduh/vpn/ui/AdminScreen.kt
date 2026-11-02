@@ -57,6 +57,7 @@ fun AdminScreen(
     onRotate: (AdminUser) -> Unit,
     onTrusted: (AdminUser) -> Unit,
     onDevices: (AdminUser, Int) -> Unit,
+    onQuota: (AdminUser, Int?) -> Unit,
     onDeleteDevice: (AdminUser, AdminDevice) -> Unit,
     onCreateLink: (AdminUser, String) -> Unit,
     issuedLink: Pair<String, String>?,      // название устройства, ссылка — показать и «Поделиться»
@@ -71,6 +72,7 @@ fun AdminScreen(
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var limitFor by remember { mutableStateOf<AdminUser?>(null) }
     var linkFor by remember { mutableStateOf<AdminUser?>(null) }
+    var quotaFor by remember { mutableStateOf<AdminUser?>(null) }
 
     PosterBackground(bandAt = null) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -128,6 +130,7 @@ fun AdminScreen(
                     Action("Продлить на 30 дней") { close(); onExpiry(u, 30) }
                     Action("Сделать бессрочным") { close(); onExpiry(u, null) }
                     if (!u.trusted) Action("Лимит устройств: ${u.maxDevices}") { close(); limitFor = u }
+                    Action("Лимит трафика: " + (u.monthlyGb?.let { "$it ГБ в месяц" } ?: "нет")) { close(); quotaFor = u }
                     Action("+ Ссылка для устройства (iPhone, Happ)") { close(); linkFor = u }
                     for (d in u.deviceList) {
                         val label = "${d.name.ifBlank { "устройство" }} (${platformName(d.platform)}) · ${formatDateTime(d.lastSeen)}"
@@ -148,6 +151,24 @@ fun AdminScreen(
                 }
             },
             confirm = { DialogButton("Закрыть", Palette.Muted, onClick = close) },
+        )
+    }
+
+    quotaFor?.let { u ->
+        PosterDialog(
+            title = "Лимит трафика",
+            onDismiss = { quotaFor = null },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Сколько ${u.username} может потратить за месяц. Исчерпал — все его устройства и ссылки отключатся до 1-го числа.", color = Palette.Muted)
+                    Spacer(Modifier.height(8.dp))
+                    Action(if (u.monthlyGb == null) "Без лимита — сейчас" else "Без лимита") { quotaFor = null; onQuota(u, null) }
+                    for (gb in listOf(10, 30, 50, 100, 200)) {
+                        Action(if (gb == u.monthlyGb) "$gb ГБ — сейчас" else "$gb ГБ") { quotaFor = null; onQuota(u, gb) }
+                    }
+                }
+            },
+            confirm = { DialogButton("Отмена", Palette.Muted) { quotaFor = null } },
         )
     }
 
@@ -244,7 +265,7 @@ private fun UserRow(n: Int, u: AdminUser, onClick: () -> Unit) {
                 textDecoration = if (u.enabled) null else TextDecoration.LineThrough,
             )
             Text(
-                (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + " · ${formatBytes(u.trafficMonth)} за месяц" +
+                (u.expiresAt?.let { "до " + formatDate(it) } ?: "бессрочно") + " · ${formatBytes(u.trafficMonth)}" + (u.monthlyGb?.let { " из $it ГБ" } ?: " за месяц") +
                     (if (u.trusted) " · iPhone" else " · ${u.devices}/${u.maxDevices} устр.") +
                     (if (u.note.isNotBlank()) " · ${u.note}" else ""),
                 color = Palette.Ink, fontSize = 14.sp, maxLines = 1,
@@ -260,6 +281,7 @@ private fun Chip(u: AdminUser) {
     val shape = RoundedCornerShape(8.dp)
     val text = when {
         !u.enabled -> "ВЫКЛ"
+        u.quotaExceeded -> "ЛИМИТ"
         !u.active -> "ИСТЁК"
         else -> "ВКЛ"
     }

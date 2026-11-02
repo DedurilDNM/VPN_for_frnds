@@ -61,9 +61,12 @@ def app_link(u: User, s: Settings) -> str:
     return f"voozduh://import?{urlencode({'server': s.panel_url, 'token': u.sub_token})}"
 
 
-def profile(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None) -> dict:
+def profile(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, used_month: int = 0) -> dict:
     """Профиль для приложения. uuid — устройства (иначе ключ самого пользователя). Сервер — только активному."""
-    p = {"username": u.username, "expires_at": u.expires_at, "active": u.is_active(), "server": None}
+    reason = ("disabled" if not u.enabled else "expired" if u.is_expired() else
+              "quota" if u.quota_exceeded() else None)
+    p = {"username": u.username, "expires_at": u.expires_at, "active": u.is_active(), "server": None,
+         "reason": reason, "traffic_month": used_month, "monthly_gb": u.monthly_gb}
     if p["active"]:
         p["server"] = {
             "host": s.server_addr, "port": s.vless_port, "uuid": uuid or u.uuid, "flow": client_flow(s),

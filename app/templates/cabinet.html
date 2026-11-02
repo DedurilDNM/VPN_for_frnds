@@ -6,6 +6,8 @@
   <p>Привет, <b>{{ u.username }}</b>!
   {% if u.is_active() %}<span class="ok">доступ активен</span>{% else %}<span class="err">доступ отключён</span>{% endif %}
   · до: {{ fmt_expiry(u.expires_at) }}</p>
+  <p class="muted">Трафик за месяц: {{ fmt_bytes(used_month) }}{% if u.monthly_gb %} из {{ u.monthly_gb }} ГБ{% endif %}</p>
+  {% if u.quota_exceeded() %}<p class="err">Лимит трафика на этот месяц исчерпан — доступ вернётся 1-го числа. Если нужно раньше, напиши в поддержку.</p>{% endif %}
 </div>
 {% if u.is_active() %}
 {% if has_apk %}

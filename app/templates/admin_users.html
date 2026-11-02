@@ -33,14 +33,15 @@ navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execComm
 <p class="card">Трафик сервера: за месяц <b>{{ fmt_bytes(traffic.sum_month) }}</b> · всего <b>{{ fmt_bytes(traffic.sum_total) }}</b></p>
 <div class="table">
 <table>
-<thead><tr><th>Логин</th><th>Статус</th><th>До</th><th>Трафик: месяц / всего</th><th>Устройства</th><th>Заметка</th><th>Действия</th></tr></thead>
+<thead><tr><th>Логин</th><th>Статус</th><th>До</th><th>Трафик: месяц / всего · лимит ГБ в месяц (пусто — без лимита)</th><th>Устройства</th><th>Заметка</th><th>Действия</th></tr></thead>
 <tbody>
 {% for u in users %}
 <tr>
   <td>{{ u.username }}</td>
-  <td>{% if not u.enabled %}<span class="err">выкл</span>{% elif u.is_expired() %}<span class="err">истёк</span>{% else %}<span class="ok">активен</span>{% endif %}</td>
+  <td>{% if not u.enabled %}<span class="err">выкл</span>{% elif u.is_expired() %}<span class="err">истёк</span>{% elif u.quota_exceeded() %}<span class="err">лимит ГБ</span>{% else %}<span class="ok">активен</span>{% endif %}</td>
   <td>{{ fmt_expiry(u.expires_at) }}</td>
-  <td>{{ fmt_bytes(traffic.month.get(u.id, 0)) }} / {{ fmt_bytes(traffic.total.get(u.id, 0)) }}</td>
+  <td>{{ fmt_bytes(traffic.month.get(u.id, 0)) }}{% if u.monthly_gb %} из {{ u.monthly_gb }} ГБ{% endif %} / {{ fmt_bytes(traffic.total.get(u.id, 0)) }}
+    <form method="post" action="{{ admin }}/users/{{ u.id }}/quota" class="inline"><input name="gb" size="3" inputmode="numeric" placeholder="{{ u.monthly_gb or 'ГБ' }}"><button>Лимит</button></form></td>
   <td>{% if u.trusted %}<span class="ok">любые + ссылки iPhone</span>{% else %}{{ devices.get(u.id, []) | length }} из {{ u.max_devices }}
     <form method="post" action="{{ admin }}/users/{{ u.id }}/devices" class="inline"><input name="max" size="2" inputmode="numeric" placeholder="{{ u.max_devices }}"><button>Лимит</button></form>
     {% for d in devices.get(u.id, []) %}<div class="muted">{{ d.name or "устройство" }} ({{ "ссылка" if d.platform == "link" else (d.platform or "?") }}) · {{ fmt_time(d.last_seen) }}

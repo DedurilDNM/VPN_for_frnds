@@ -302,7 +302,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.weight(1f))
 
-            StatusText(status, profile.active)
+            StatusText(status, profile.active, profile.reason)
             Spacer(Modifier.height(20.dp))
             PosterCard(Modifier.fillMaxWidth()) {
                 Column {
@@ -310,6 +310,10 @@ fun HomeScreen(
                     HorizontalDivider(color = Palette.Ink)
                     InfoRow("Доступ до", profile.expiresAt?.let { formatDate(it) } ?: "бессрочно")
                     HorizontalDivider(color = Palette.Ink)
+                    profile.monthlyGb?.let { gb ->
+                        InfoRow("Трафик за месяц", "${formatBytes(profile.trafficMonth)} из $gb ГБ")
+                        HorizontalDivider(color = Palette.Ink)
+                    }
                     InfoRow("Версия", version)
                 }
             }
@@ -369,7 +373,7 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun StatusText(status: VpnStatus, active: Boolean) {
+private fun StatusText(status: VpnStatus, active: Boolean, reason: String? = null) {
     val (title, color) = when {
         !active -> "ДОСТУП ЗАКРЫТ" to Palette.Red
         status is VpnStatus.Connected -> "ПОДКЛЮЧЕНО" to Palette.Red
@@ -379,6 +383,7 @@ private fun StatusText(status: VpnStatus, active: Boolean) {
         else -> "ОТКЛЮЧЕНО" to Palette.Ink
     }
     val sub = when {
+        !active && reason == "quota" -> "Лимит трафика на месяц исчерпан — доступ вернётся 1-го числа"
         !active -> "Напиши администратору, чтобы продлить доступ"
         status is VpnStatus.Failed -> status.message
         else -> null
