@@ -13,6 +13,10 @@
     <p>xray: {% if xray %}<span class="ok">работает</span>{% else %}<span class="err">остановлен</span>{% endif %}<br>
     соединений сейчас: <b>{{ snap.vpn_connections }}</b></p>
     <p class="muted">одно устройство держит несколько соединений</p></div>
+  <div class="card"><h2>Российский выход</h2>
+    <p>{% if not ru_exit %}<span class="muted">не настроен</span>{% elif ru_exit_error %}<span class="err">ошибка — выключен, VPN работает без него</span>{% else %}<span class="ok">включён</span>{% endif %}</p>
+    {% if ru_exit_error %}<p class="muted">{{ ru_exit_error }}</p>{% endif %}
+    <p class="muted">Mobile Legends, FACEIT — через Москву</p></div>
   <div class="card"><h2>Процессор</h2>
     {% set l = snap.load[0] / snap.cpus %}
     <p>нагрузка: <b class="{{ 'err' if l > 1 else ('muted' if l < 0.5 else '') }}">{{ '%.2f'|format(snap.load[0]) }}</b> / {{ '%.2f'|format(snap.load[1]) }} / {{ '%.2f'|format(snap.load[2]) }}</p>

@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import os
+import re
 import secrets
 import subprocess
 import threading
@@ -77,7 +78,13 @@ def vless_outbound(url: str, tag: str) -> dict:
     q = {k: v[0] for k, v in parse_qs(u.query).items()}
     if u.scheme != "vless" or not u.hostname or not u.port or not u.username or q.get("security") != "reality":
         raise ValueError("RU_EXIT: нужна ссылка vless://...?security=reality из relay/exit.sh")
-    user = {"id": unquote(u.username), "encryption": "none"}
+    uid = unquote(u.username)
+    # строгая проверка: при вставке строку легко склеить с ещё одной копией
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", uid) or q.get("flow", "") not in ("", "xtls-rprx-vision") \
+            or not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", q.get("pbk", "")) \
+            or not re.fullmatch(r"[0-9a-f]{0,16}", q.get("sid", "")) or url.count("vless://") != 1:
+        raise ValueError("RU_EXIT: строка повреждена (вставлена дважды или обрезана) — скопируй заново из relay/exit.sh")
+    user = {"id": uid, "encryption": "none"}
     if q.get("flow"):
         user["flow"] = q["flow"]
     return {

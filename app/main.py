@@ -13,6 +13,7 @@ import shutil
 import time
 import zipfile
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -87,11 +88,24 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     tpl.env.globals.update(title=s.title, admin=s.admin_path, fmt_expiry=links.fmt_expiry, fmt_bytes=links.fmt_bytes,
                            fmt_time=links.fmt_time, link_url=lambda token: links.link_url(token, s))
 
+    ru_exit_state = {"error": None}  # для страницы «Состояние сервера»
+
     def sync() -> None:
+        users, devices = db.list(), db.all_devices()
         try:
-            runner.apply(build_config(db.list(), s, keys, db.all_devices()))
-        except Exception:
-            log.exception("xray sync failed")
+            runner.apply(build_config(users, s, keys, devices))
+            ru_exit_state["error"] = None
+        except Exception as e:
+            if not s.ru_exit:
+                log.exception("xray sync failed")
+                return
+            # российский выход — дополнение: если xray его не принял, VPN всё равно должен работать
+            log.error("xray не принял конфиг с российским выходом (RU_EXIT в .env) — запускаю без него: %s", e)
+            ru_exit_state["error"] = str(e)[-300:]
+            try:
+                runner.apply(build_config(users, replace(s, ru_exit=""), keys, devices))
+            except Exception:
+                log.exception("xray sync failed")
 
     def collect_traffic() -> None:
         """Переносит счётчики xray в базу (по месяцам) и закрывает доступ исчерпавшим месячный лимит."""
@@ -848,6 +862,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         collect_traffic()
         return tpl.TemplateResponse(request, "admin_status.html", {
             "snap": snap, "xray": runner.running(), "speed": speed, "msg": pop_flash(request),
+            "ru_exit": bool(s.ru_exit), "ru_exit_error": ru_exit_state["error"],
             "users_total": len(users), "users_active": sum(u.is_active() for u in users),
             "devices_total": sum(len(v) for v in devs.values()),
             "traffic_month": db.traffic_total(month), "traffic_total": db.traffic_total(),
