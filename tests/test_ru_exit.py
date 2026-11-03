@@ -1,0 +1,43 @@
+"""Российский выход: только выбранные сервисы (Mobile Legends, FACEIT) идут через московский сервер."""
+from dataclasses import replace
+
+import pytest
+
+from app.xray import RealityKeys, build_config, vless_outbound
+
+URL = ("vless://11111111-2222-3333-4444-555555555555@135.136.188.105:47500?security=reality"
+       "&sni=www.microsoft.com&fp=chrome&pbk=PUBKEY&sid=abcd1234&type=tcp&flow=xtls-rprx-vision")
+
+
+def test_no_ru_exit_by_default(settings):
+    cfg = build_config([], settings, RealityKeys.generate())
+    assert [o["tag"] for o in cfg["outbounds"]] == ["direct", "block"]
+    assert all(r.get("outboundTag") != "ru-exit" for r in cfg["routing"]["rules"])
+
+
+def test_ru_exit_routes_only_game_domains(settings):
+    s = replace(settings, ru_exit=URL, ru_exit_domains="example-game.ru, ")
+    cfg = build_config([], s, RealityKeys.generate())
+    out = next(o for o in cfg["outbounds"] if o["tag"] == "ru-exit")
+    vnext = out["settings"]["vnext"][0]
+    assert vnext["address"] == "135.136.188.105" and vnext["port"] == 47500
+    assert vnext["users"][0] == {"id": "11111111-2222-3333-4444-555555555555", "encryption": "none",
+                                 "flow": "xtls-rprx-vision"}
+    assert out["streamSettings"]["realitySettings"] == {"serverName": "www.microsoft.com", "fingerprint": "chrome",
+                                                        "publicKey": "PUBKEY", "shortId": "abcd1234"}
+    rule = cfg["routing"]["rules"][-1]
+    assert rule["outboundTag"] == "ru-exit"
+    for d in ("domain:mobilelegends.com", "domain:moonton.com", "domain:faceit.com", "domain:example-game.ru"):
+        assert d in rule["domain"]
+    # блокировки локальных адресов и торрентов остаются первыми; по умолчанию — прямой выход из Риги
+    assert cfg["routing"]["rules"][0]["outboundTag"] == "block" and cfg["outbounds"][0]["tag"] == "direct"
+
+
+def test_bad_ru_exit_rejected():
+    with pytest.raises(ValueError):
+        vless_outbound("vless://x@host:1?security=none", "ru-exit")
+
+
+def test_bad_ru_exit_does_not_break_vpn(settings):
+    cfg = build_config([], replace(settings, ru_exit="vless://broken"), RealityKeys.generate())
+    assert [o["tag"] for o in cfg["outbounds"]] == ["direct", "block"]

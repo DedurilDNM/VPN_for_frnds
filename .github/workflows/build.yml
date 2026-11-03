@@ -204,6 +204,25 @@ jobs:
             --server 127.0.0.1 --xray /tmp/xray-client --steps 1,5 --seconds 8 \
             --url "https://speed.cloudflare.com/__down?bytes=20000000" | tee /tmp/load.txt
           grep -q "Потолок канала" /tmp/load.txt
+      - name: E2E Russian exit (relay/exit.sh) — only game domains leave via it
+        run: |
+          APPLY=0 XRAY_BIN=/tmp/xray/xray CONF_DIR=/tmp/exit PUBLIC_IP=127.0.0.1 bash relay/exit.sh | tee /tmp/ru_exit.env
+          /tmp/xray/xray run -c /tmp/exit/config.json > /tmp/exit.log 2>&1 & EX=$!
+          pkill -f "uvicorn app.main" || true; sleep 2
+          RU_EXIT=$(cut -d= -f2- /tmp/ru_exit.env) ADMIN_PASSWORD=ci-admin-pass ADMIN_PATH=admin COOKIE_SECURE=false \
+            SERVER_ADDR=127.0.0.1 VLESS_PORT=4443 XRAY_BIN=/tmp/xray/xray XRAY_LOGLEVEL=info DATA_DIR=/tmp/panel \
+            PANEL_URL=http://127.0.0.1:8000 nohup uvicorn app.main:run --factory --port 8000 > /tmp/panel-exit.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:8000/healthz | grep -q '"xray":true' && break; sleep 1; done
+          grep -q ru-exit /tmp/panel/xray.json
+          python ci/e2e_config.py /tmp/app-config.json /tmp/client-exit.json
+          /tmp/xray-client run -c /tmp/client-exit.json > /tmp/client-exit.log 2>&1 & CL=$!
+          for i in $(seq 20); do nc -z 127.0.0.1 2080 && break; sleep 0.5; done
+          curl -sS -o /dev/null --max-time 20 -x socks5h://127.0.0.1:2080 https://www.faceit.com/ || true
+          curl -fsS -o /dev/null --max-time 20 -x socks5h://127.0.0.1:2080 https://www.cloudflare.com/cdn-cgi/trace
+          sleep 1; kill $CL $EX
+          cat /tmp/exit.log
+          grep -q 'faceit.com' /tmp/exit.log           # игра/FACEIT — через российский выход
+          ! grep -q 'cloudflare.com' /tmp/exit.log     # остальное — как раньше, из Риги
       - name: E2E tunnel (latest server, info only)
         continue-on-error: true
         run: |

@@ -33,6 +33,9 @@ class Settings:
     cookie_secure: bool = True
     sync_interval: int = 60
     title: str = "VOOZDUH VPN"
+    # российский выход (relay/exit.sh на мосту): vless://... — через него идут RU_EXIT_DOMAINS; пусто — выключено
+    ru_exit: str = ""
+    ru_exit_domains: str = ""   # доп. домены через запятую (к встроенному списку игр)
     # открытый ключ Ed25519 (DER, base64), которым CI подписывает Windows-сборки; закрытый — только в секретах GitHub
     update_public_key: str = "MCowBQYDK2VwAyEA+wH2C4NQCOmdm8MgPknTIQXxr5FuIKHbgwquyWO5E5I="
 
@@ -59,6 +62,8 @@ class Settings:
             cookie_secure=_bool(e("COOKIE_SECURE"), True),
             sync_interval=int(e("SYNC_INTERVAL", "60")),
             title=e("TITLE", cls.title),
+            ru_exit=e("RU_EXIT", "").strip(),
+            ru_exit_domains=e("RU_EXIT_DOMAINS", ""),
         )
         if s.transport not in ("xhttp", "tcp"):
             raise RuntimeError("TRANSPORT must be xhttp or tcp")

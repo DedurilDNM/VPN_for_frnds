@@ -7,6 +7,7 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
@@ -55,6 +56,39 @@ def client_flow(s: Settings) -> str:
     return FLOW if s.transport == "tcp" else ""
 
 
+# Сервисы, которым нужен российский IP (Крым они блокируют, а с рижским IP — не тот регион).
+# Идут через российский выход (RU_EXIT), если он настроен. Домены с поддоменами.
+RU_EXIT_DOMAINS = [
+    # Mobile Legends: Bang Bang (Moonton)
+    "domain:mobilelegends.com", "domain:moonton.com", "domain:youngjoygame.com", "domain:mlbb.com",
+    # FACEIT (сайт, клиент, античит)
+    "domain:faceit.com", "domain:faceit-cdn.net", "domain:faceit.cloud", "domain:faceitusercontent.com",
+]
+
+
+def ru_exit_domains(s: Settings) -> list[str]:
+    extra = [f"domain:{d.strip().lower()}" for d in s.ru_exit_domains.split(",") if d.strip()]
+    return RU_EXIT_DOMAINS + [d for d in extra if d not in RU_EXIT_DOMAINS]
+
+
+def vless_outbound(url: str, tag: str) -> dict:
+    """vless://uuid@host:port?security=reality&sni=..&pbk=..&sid=..&fp=..&type=tcp&flow=.. -> outbound xray."""
+    u = urlsplit(url)
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    if u.scheme != "vless" or not u.hostname or not u.port or not u.username or q.get("security") != "reality":
+        raise ValueError("RU_EXIT: нужна ссылка vless://...?security=reality из relay/exit.sh")
+    user = {"id": unquote(u.username), "encryption": "none"}
+    if q.get("flow"):
+        user["flow"] = q["flow"]
+    return {
+        "tag": tag, "protocol": "vless",
+        "settings": {"vnext": [{"address": u.hostname, "port": u.port, "users": [user]}]},
+        "streamSettings": {"network": q.get("type", "tcp"), "security": "reality", "realitySettings": {
+            "serverName": q.get("sni", ""), "fingerprint": q.get("fp", "chrome"),
+            "publicKey": q.get("pbk", ""), "shortId": q.get("sid", "")}},
+    }
+
+
 def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dict | None = None) -> dict:
     """devices: user_id -> [Device]; у каждого устройства свой клиент (email `логин#id`, статистика — по логину)."""
     flow = client_flow(s)
@@ -80,6 +114,20 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dic
     }
     if s.transport == "xhttp":
         stream["xhttpSettings"] = {"path": xhttp_path(keys), "mode": "auto"}
+    outbounds = [
+        {"protocol": "freedom", "tag": "direct"},
+        {"protocol": "blackhole", "tag": "block"},
+    ]
+    rules = [
+        {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"},
+        {"type": "field", "protocol": ["bittorrent"], "outboundTag": "block"},
+    ]
+    if s.ru_exit:
+        try:
+            outbounds.append(vless_outbound(s.ru_exit, "ru-exit"))
+            rules.append({"type": "field", "domain": ru_exit_domains(s), "outboundTag": "ru-exit"})
+        except ValueError as e:  # кривая строка в .env не должна ронять весь VPN
+            log.error("%s — российский выход выключен", e)
     return {
         "log": {"loglevel": s.xray_loglevel},
         # счётчики трафика по пользователям (email = логин); панель читает их через API на 127.0.0.1
@@ -95,15 +143,9 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dic
             "streamSettings": stream,
             "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"]},
         }],
-        "outbounds": [
-            {"protocol": "freedom", "tag": "direct"},
-            {"protocol": "blackhole", "tag": "block"},
-        ],
+        "outbounds": outbounds,
         # IPIfNonMatch: домен, указывающий на приватный адрес (localtest.me -> 127.0.0.1), тоже блокируется
-        "routing": {"domainStrategy": "IPIfNonMatch", "rules": [
-            {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"},
-            {"type": "field", "protocol": ["bittorrent"], "outboundTag": "block"},
-        ]},
+        "routing": {"domainStrategy": "IPIfNonMatch", "rules": rules},
     }
 
 
