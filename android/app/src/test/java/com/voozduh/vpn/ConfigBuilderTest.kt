@@ -42,9 +42,9 @@ class ConfigBuilderTest {
         assertEquals("auto", ss.getJSONObject("xhttpSettings").getString("mode"))
         // соединения пересоздаются раньше, чем их обрывает оператор
         assertEquals("300-600", ss.getJSONObject("xhttpSettings").getJSONObject("xmux").getString("hMaxReusableSecs"))
-        // потоки делятся на 6–8 постоянных соединений: без залпа новых TLS-соединений, но и не одно медленное
+        // потоки делятся на 10–12 постоянных соединений: без залпа новых TLS-соединений, но и не одно медленное
         val xmux = ss.getJSONObject("xhttpSettings").getJSONObject("xmux")
-        assertEquals("6-8", xmux.getString("maxConnections"))
+        assertEquals("10-12", xmux.getString("maxConnections"))
         assertTrue(!xmux.has("maxConcurrency")) // в Xray взаимоисключающе с maxConnections
         val user = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
             .getJSONArray("users").getJSONObject(0)
