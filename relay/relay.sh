@@ -43,7 +43,13 @@ cat > /etc/sysctl.d/99-relay.conf <<SYS
 net.ipv4.ip_forward=1
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
+# таблица соединений моста: по умолчанию на 700 МБ RAM всего ~6000 — спидтест и сотни соединений её забивают,
+# и тогда новые соединения молча теряются («всё по нулям»). 65536 записей ≈ 20 МБ памяти.
+net.netfilter.nf_conntrack_max=65536
+# мёртвые соединения (телефон ушёл из сети) держим 2 часа, а не 5 суток
+net.netfilter.nf_conntrack_tcp_timeout_established=7200
 SYS
+modprobe nf_conntrack 2>/dev/null || true
 sysctl --system >/dev/null
 if command -v ufw >/dev/null && ufw status | grep -q active; then
   sed -i 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
