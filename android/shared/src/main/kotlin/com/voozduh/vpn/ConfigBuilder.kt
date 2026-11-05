@@ -75,9 +75,11 @@ object ConfigBuilder {
             .put("sockopt", JSONObject().put("dialerProxy", FRAGMENT_TAG))
         if (s.network == "xhttp") stream.put("xhttpSettings", JSONObject().put("path", s.path).put("mode", "auto")
             // соединения с сервером пересоздаются каждые 5–10 мин (по умолчанию 30–50): долгоживущие
-            // соединения оператор со временем тихо обрывает. Остальное — как дефолты Xray.
+            // соединения оператор со временем тихо обрывает. 8–16 запросов на одно соединение: спидтест и
+            // браузер открывают десятки потоков разом, и залп новых TLS-соединений оператор режет целиком
+            // («всё по нулям»); так их получается 2–3 вместо 20.
             .put("xmux", JSONObject()
-                .put("maxConcurrency", 1)
+                .put("maxConcurrency", "8-16")
                 .put("hMaxRequestTimes", "600-900")
                 .put("hMaxReusableSecs", "300-600")))
 
