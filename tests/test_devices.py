@@ -1,4 +1,4 @@
-"""Лимит устройств: у каждого устройства свои ключи; сверх лимита отключается давно не использованное."""
+"""Лимит устройств: у каждого устройства свои ключи; сверх лимита новое устройство не входит (никого не выкидывает)."""
 import time
 
 from .conftest import ADMIN
@@ -22,7 +22,7 @@ def xray_clients(runner):
     return {c["id"]: c["email"] for c in runner.applied[-1]["inbounds"][0]["settings"]["clients"]}
 
 
-def test_phone_and_pc_work_together_third_device_evicts_oldest(admin, client, app, runner):
+def test_phone_and_pc_work_together_third_device_is_refused(admin, client, app, runner):
     create(admin, username="dev1", password="pass123")
     phone = login(client, "dev1", "phone-0000000001")
     pc = login(client, "dev1", "pc-00000000000001", "windows")
@@ -33,11 +33,19 @@ def test_phone_and_pc_work_together_third_device_evicts_oldest(admin, client, ap
     assert phone["profile"]["server"]["uuid"] in clients and pc["profile"]["server"]["uuid"] in clients
     assert clients[pc["profile"]["server"]["uuid"]].startswith("dev1#")
 
-    # телефон использовался недавно, ПК — давно: третье устройство вытесняет ПК
+    # все места заняты: третье устройство не входит и никого не выкидывает, видит список занятых
+    r = client.post("/api/login", json={"username": "dev1", "password": "pass123", "device_id": "tablet-000000001",
+                                        "platform": "android", "device_name": "Tab"})
+    assert r.status_code == 403
+    body = r.json()
+    assert body["code"] == "device_limit" and body["limit"] == 2 and "2 из 2" in body["error"]
+    assert sorted(d["name"] for d in body["devices"]) == ["Компьютер · windows-test", "Телефон · android-test"]
+    assert profile_status(client, pc["token"]) == 200 and profile_status(client, phone["token"]) == 200
+    # админ отключил ПК — теперь планшет входит
     db = app.state.db
     u = db.by_username("dev1")
     pc_dev = next(d for d in db.devices(u.id) if d.device_id == "pc-00000000000001")
-    db._q("UPDATE devices SET last_seen=? WHERE id=?", (int(time.time()) - 86400, pc_dev.id))
+    admin.post(f"/adm/users/{u.id}/devices/{pc_dev.id}/delete")
     tablet = login(client, "dev1", "tablet-000000001")
     assert profile_status(client, pc["token"]) == 401
     assert profile_status(client, phone["token"]) == 200 and profile_status(client, tablet["token"]) == 200
@@ -169,8 +177,10 @@ def test_app_login_does_not_evict_links(admin, client, app):
     u = app.state.db.by_username("ios3")
     admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone"})
     a = login(client, "ios3", "ios3-phone-00001")
-    b = login(client, "ios3", "ios3-phone-00002")  # вытесняет второй телефон, но не ссылку
-    assert profile_status(client, a["token"]) == 401 and profile_status(client, b["token"]) == 200
+    r = client.post("/api/login", json={"username": "ios3", "password": "pass123", "device_id": "ios3-phone-00002"})
+    assert r.status_code == 403  # второй телефон не входит: места заняты ссылкой и первым телефоном
+    assert "iPhone (ссылка)" in [d["name"] for d in r.json()["devices"]]
+    assert profile_status(client, a["token"]) == 200
     link = next(d for d in app.state.db.devices(u.id) if d.platform == "link")
     assert _sub_uuid(client, link.token)[0] == 200
 
@@ -181,7 +191,7 @@ def test_app_login_refused_when_all_slots_are_links(admin, client, app):
     app.state.db.set_max_devices(u.id, 1)
     admin.post(f"/adm/users/{u.id}/links", data={"name": "iPhone"})
     r = client.post("/api/login", json={"username": "ios6", "password": "pass123", "device_id": "ios6-phone-00001"})
-    assert r.status_code == 403 and "заняты ссылками" in r.json()["error"]
+    assert r.status_code == 403 and r.json()["code"] == "device_limit"
     assert [d.platform for d in app.state.db.devices(u.id)] == ["link"]  # ссылку никто не выкинул
 
 

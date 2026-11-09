@@ -6,15 +6,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 
 /** Шрифты из ресурсов (на Android — свой Theme.kt с теми же именами, шрифты из res/font). */
 object Fonts {
-    val Display = FontFamily(Font("fonts/sofia_extra_condensed_black.ttf", FontWeight.Black))
+    val Display = FontFamily(Font("fonts/montserrat_blackitalic.ttf", FontWeight.Black, FontStyle.Italic))
     val Body = FontFamily(
-        Font("fonts/golos_regular.ttf", FontWeight.Normal),
-        Font("fonts/golos_semibold.ttf", FontWeight.SemiBold),
+        Font("fonts/montserrat_medium.ttf", FontWeight.Normal),
+        Font("fonts/montserrat_extrabold.ttf", FontWeight.SemiBold),
+        Font("fonts/montserrat_extrabold.ttf", FontWeight.Bold),
+        Font("fonts/montserrat_extrabold.ttf", FontWeight.ExtraBold),
     )
 }
 

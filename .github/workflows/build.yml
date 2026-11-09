@@ -188,12 +188,16 @@ jobs:
           login() { curl -fs -H 'content-type: application/json' \
             -d "{\"username\":\"dev-ci\",\"password\":\"dev-pass-123\",\"device_id\":\"$1\",\"platform\":\"$2\"}" \
             localhost:8000/api/login | python -c "import json,sys; print(json.load(sys.stdin)['token'])"; }
-          A=$(login ci-phone-000001 android); B=$(login ci-pc-0000000001 windows); C=$(login ci-tab-00000001 android)
+          A=$(login ci-phone-000001 android); B=$(login ci-pc-0000000001 windows)
+          # третье устройство сверх лимита (2) не входит и никого не выкидывает
+          T=$(curl -s -o /tmp/limit.json -w '%{http_code}' -H 'content-type: application/json' \
+            -d '{"username":"dev-ci","password":"dev-pass-123","device_id":"ci-tab-00000001","platform":"android"}' localhost:8000/api/login)
+          [ "$T" = 403 ] && grep -q device_limit /tmp/limit.json
           sleep 2
           curl -fs localhost:8000/healthz | grep '"xray":true'   # xray принял клиентов вида логин#id
           code() { curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $1" localhost:8000/api/profile; }
-          echo "phone=$(code $A) pc=$(code $B) tablet=$(code $C)"
-          [ "$(code $A)" = 401 ] && [ "$(code $B)" = 200 ] && [ "$(code $C)" = 200 ]
+          echo "phone=$(code $A) pc=$(code $B)"
+          [ "$(code $A)" = 200 ] && [ "$(code $B)" = 200 ]
       - name: E2E through real TUN (as on the phone) — DNS/UDP, TCP, 5 MB download
         run: |
           command -v dig >/dev/null || sudo apt-get install -y -qq dnsutils

@@ -24,6 +24,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
+    /** Вход отклонён: все места устройств заняты — окно «МЕСТ НЕТ» со списком. */
+    var limit by mutableStateOf<List<LimitDevice>>(emptyList())
+    /** Доступ отозван (сменили пароль/ключи, устройство отключили): табличка «ДОСТУП ЗАКРЫТ». */
+    var revoked by mutableStateOf<String?>(null)
+        private set
+    /** Короткое сообщение о проверке обновлений. */
+    var updateNote by mutableStateOf<String?>(null)
     /** Импорт с незнакомого сервера ждёт подтверждения пользователя. */
     var pendingImport by mutableStateOf<ImportLink?>(null)
         private set
@@ -58,6 +65,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 checkUpdate()
             } catch (e: ApiException) {
                 error = e.message
+                limit = e.limitDevices
             } finally {
                 busy = false
             }
@@ -103,8 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 checkUpdate()
             } catch (e: ApiException) {
                 if (e.code == 401 && store.token == token) {
-                    logout()
-                    error = e.message // «Вход выполнен на другом устройстве…» — видно на экране входа
+                    XrayVpnService.stop(getApplication())
+                    revoked = e.message // табличка «ДОСТУП ЗАКРЫТ» → «Войти заново»
                 }
             }
         }
@@ -125,6 +133,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token) } }.getOrNull()
             update = v?.takeIf { it.code > BuildConfig.VERSION_CODE }
+        }
+    }
+
+    /** «Проверить» в меню: есть новая версия — появится листок «Обновить», нет — сообщение. */
+    fun checkUpdateManual() {
+        val token = store.token ?: return
+        updateNote = "Проверяю…"
+        viewModelScope.launch {
+            val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token) } }
+            update = v.getOrNull()?.takeIf { it.code > BuildConfig.VERSION_CODE }
+            updateNote = when {
+                v.isFailure -> "Нет связи с сервером"
+                update != null -> "Вышла версия ${update!!.name}"
+                else -> "У тебя последняя версия ✓"
+            }
         }
     }
 
@@ -185,6 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
+        revoked = null
         if (demo) {
             demo = false
             VpnState.set(VpnStatus.Stopped)

@@ -43,6 +43,13 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     var error by mutableStateOf<String?>(null)
     var status by mutableStateOf<VpnStatus>(VpnStatus.Stopped)
         private set
+    /** Вход отклонён: все места устройств заняты — окно «МЕСТ НЕТ» со списком. */
+    var limit by mutableStateOf<List<com.voozduh.vpn.LimitDevice>>(emptyList())
+    /** Доступ отозван (сменили пароль/ключи, устройство отключили): табличка «ДОСТУП ЗАКРЫТ». */
+    var revoked by mutableStateOf<String?>(null)
+        private set
+    /** Короткое сообщение о проверке обновлений. */
+    var updateNote by mutableStateOf<String?>(null)
 
     init {
         runCatching { proxy.recoverAfterCrash() }
@@ -70,6 +77,7 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 checkUpdate()
             } catch (e: ApiException) {
                 error = e.message
+                limit = e.limitDevices
             } finally {
                 busy = false
             }
@@ -87,14 +95,15 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 checkUpdate()
             } catch (e: ApiException) {
                 if (e.code == 401 && store.token == token) {
-                    logout()
-                    error = e.message
+                    disconnect()
+                    revoked = e.message
                 }
             }
         }
     }
 
     fun logout() {
+        revoked = null
         disconnect()
         store.logout()
         profile = null
@@ -168,7 +177,7 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                     try { PanelApi(store.server).profile(t); null } catch (e: ApiException) { if (e.code == 401) e.message else null }
                 }
                 if (revoked != null) {
-                    withContext(Dispatchers.Main) { disconnect(); status = VpnStatus.Failed(revoked) }
+                    withContext(Dispatchers.Main) { disconnect(); this@AppState.revoked = revoked }
                     return@launch
                 }
                 if (fails < 2) continue
@@ -200,6 +209,21 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
         scope.launch {
             val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token, "windows") } }.getOrNull()
             update = v?.takeIf { it.code > BuildInfo.versionCode }
+        }
+    }
+
+    /** «Проверить» в меню: есть новая версия — появится листок «Обновить», нет — сообщение. */
+    fun checkUpdateManual() {
+        val token = store.token ?: return
+        updateNote = "Проверяю…"
+        scope.launch {
+            val v = runCatching { withContext(Dispatchers.IO) { PanelApi(store.server).appVersion(token, "windows") } }
+            update = v.getOrNull()?.takeIf { it.code > BuildInfo.versionCode }
+            updateNote = when {
+                v.isFailure -> "Нет связи с сервером"
+                update != null -> "Вышла версия ${update!!.name}"
+                else -> "У тебя последняя версия ✓"
+            }
         }
     }
 

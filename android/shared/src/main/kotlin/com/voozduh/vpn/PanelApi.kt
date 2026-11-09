@@ -6,7 +6,13 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 
-class ApiException(val code: Int, message: String) : IOException(message)
+/** [limitDevices] не пуст — вход отклонён: все места устройств заняты (код device_limit). */
+class ApiException(val code: Int, message: String, val limitDevices: List<LimitDevice> = emptyList()) : IOException(message) {
+    val isDeviceLimit get() = limitDevices.isNotEmpty()
+}
+
+/** Занятое место: «Телефон · Pixel 7», когда последний раз было на связи (unix, сек). */
+data class LimitDevice(val name: String, val lastSeen: Long)
 
 data class LoginResult(val token: String, val profile: Profile, val adminToken: String? = null)
 
@@ -242,9 +248,12 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val msg = runCatching { JSONObject(text).getString("error") }.getOrNull()
-                    ?: "Ошибка сервера ($code)"
-                throw ApiException(code, msg)
+                val o = runCatching { JSONObject(text) }.getOrNull()
+                val msg = o?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Ошибка сервера ($code)"
+                val devices = if (o?.optString("code") == "device_limit") o.optJSONArray("devices")?.let { a ->
+                    (0 until a.length()).map { a.getJSONObject(it) }.map { LimitDevice(it.optString("name"), it.optLong("last_seen")) }
+                }.orEmpty().ifEmpty { listOf(LimitDevice("Устройство", 0)) } else emptyList()
+                throw ApiException(code, msg, devices)
             }
             return try {
                 JSONObject(text)

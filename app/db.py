@@ -93,7 +93,13 @@ class UserExists(Exception):
 
 
 class DeviceLimit(Exception):
-    """Все слоты устройств заняты (ссылками — их отключает только админ)."""
+    """Все места устройств заняты: новое устройство не входит, чужой вход не выкидывает твой телефон.
+    Освободить место может только админ (отключить устройство или поднять лимит)."""
+
+    def __init__(self, limit: int, devices: list | None = None):
+        super().__init__(limit)
+        self.limit = limit
+        self.devices = devices or []
 
 
 GB = 1024 ** 3
@@ -219,9 +225,8 @@ class DB:
         return out
 
     def device_login(self, u: User, device_id: str, platform: str = "", name: str = "") -> Device:
-        """Вход с устройства: прежнее устройство — новый токен; новое — свой uuid, сверх лимита
-        отключается самое давно не использованное приложение. Ссылки (выдал админ) сами не вытесняются:
-        если все слоты заняты ссылками — DeviceLimit."""
+        """Вход с устройства: прежнее устройство — новый токен (место то же); новое — свой uuid, если есть
+        свободное место. Все места заняты — DeviceLimit со списком устройств: никого не выкидываем."""
         now = int(time.time())
         token = secrets.token_urlsafe(24)
         rows = self._q("UPDATE devices SET token=?, last_seen=?, platform=?, name=? WHERE user_id=? AND device_id=?"
@@ -229,12 +234,8 @@ class DB:
         if rows:
             return Device(**dict(rows[0]))
         devs = self.devices(u.id)
-        apps = [d for d in devs if d.platform != LINK]  # недавно использованные — первыми
-        extra = len(devs) - (u.max_devices - 1)
-        if extra > len(apps):
-            raise DeviceLimit(u.max_devices)
-        for old in (apps[-extra:] if extra > 0 else []):
-            self._q("DELETE FROM devices WHERE id=?", (old.id,))
+        if len(devs) >= u.max_devices:
+            raise DeviceLimit(u.max_devices, devs)
         rows = self._q("INSERT INTO devices(user_id,device_id,platform,name,uuid,token,created_at,last_seen)"
                        " VALUES(?,?,?,?,?,?,?,?) RETURNING *",
                        (u.id, device_id, platform, name, str(uuid.uuid4()), token, now, now))

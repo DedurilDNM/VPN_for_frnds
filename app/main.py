@@ -362,6 +362,14 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
     def api_error(code: int, msg: str) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=code)
 
+    def device_label(d) -> str:
+        """Название устройства для человека: «Телефон · Pixel 7», «Компьютер», «iPhone Маши (ссылка)»."""
+        kind = {"android": "Телефон", "windows": "Компьютер", LINK: "Ссылка"}.get(d.platform, "Устройство")
+        name = (d.name or "").strip()
+        if d.platform == LINK:
+            return f"{name} (ссылка)" if name else kind
+        return f"{kind} · {name}" if name and name.lower() != kind.lower() else kind
+
     def bearer_auth(request: Request):
         """(пользователь, устройство) по токену; устройство None — ключ самого пользователя (ссылки, старое приложение)."""
         auth = request.headers.get("authorization", "")
@@ -409,8 +417,12 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
             db.rotate_legacy(u.id)
             try:
                 d = db.device_login(u, body.device_id, body.platform.strip()[:16], body.device_name.strip()[:64])
-            except DeviceLimit:
-                return api_error(403, "Все устройства этого аккаунта заняты ссылками — попроси админа освободить место")
+            except DeviceLimit as e:
+                return JSONResponse({
+                    "error": f"Все места заняты: {len(e.devices)} из {e.limit}. Попроси админа отключить одно устройство",
+                    "code": "device_limit", "limit": e.limit,
+                    "devices": [{"name": device_label(d), "last_seen": d.last_seen} for d in e.devices],
+                }, status_code=403)
             sync()
             return {"token": d.token, "profile": prof(u, d.uuid), "admin": False}
         # старая версия приложения: одно устройство на общем ключе

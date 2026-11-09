@@ -8,17 +8,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.voozduh.vpn.R
 
-/** Шрифты из res/font (на Windows — свой Theme.kt с теми же именами). */
+/** Шрифты из res/font (на Windows — свой Theme.kt с теми же именами): плакатный Montserrat. */
 object Fonts {
-    /** Заголовки: узкий плакатный гротеск. */
-    val Display = FontFamily(Font(R.font.sofia_extra_condensed_black, FontWeight.Black))
+    /** Заголовки, кнопки, таблички: Black Italic. */
+    val Display = FontFamily(Font(R.font.montserrat_blackitalic, FontWeight.Black, FontStyle.Italic))
     /** Текст. */
     val Body = FontFamily(
-        Font(R.font.golos_regular, FontWeight.Normal),
-        Font(R.font.golos_semibold, FontWeight.SemiBold),
+        Font(R.font.montserrat_medium, FontWeight.Normal),
+        Font(R.font.montserrat_extrabold, FontWeight.SemiBold),
+        Font(R.font.montserrat_extrabold, FontWeight.Bold),
+        Font(R.font.montserrat_extrabold, FontWeight.ExtraBold),
     )
 }
 
