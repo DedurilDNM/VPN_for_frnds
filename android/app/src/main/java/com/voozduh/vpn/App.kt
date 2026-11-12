@@ -7,6 +7,7 @@ import android.app.NotificationManager
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.voozduh.vpn.ui.FrameSource.assets = assets   // кадры 3D-шкафа
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
         )

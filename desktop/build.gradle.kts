@@ -17,6 +17,7 @@ sourceSets {
         kotlin.srcDir("../android/shared/src/main/kotlin")     // API панели, профиль, конфиг Xray
         kotlin.srcDir("../android/shared-ui/src/main/kotlin")  // те же экраны, что на Android
         resources.srcDir(layout.buildDirectory.dir("generated/build-info"))
+        resources.srcDir("../android/shared-ui/assets")        // кадры 3D-шкафа
     }
 }
 

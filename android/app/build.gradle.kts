@@ -64,8 +64,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    androidResources { noCompress += "jpg" }
     packaging { jniLibs { useLegacyPackaging = true } } // сжатые .so -> APK меньше
     sourceSets["main"].assets.srcDir(versionAssetsDir)
+    sourceSets["main"].assets.srcDir("../shared-ui/assets")   // кадры 3D-шкафа (общие с Windows)
     // общий с Windows-приложением код: API панели, профиль, конфиг Xray
     sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
     sourceSets["main"].java.srcDir("../shared-ui/src/main/kotlin")  // общие экраны (Compose)

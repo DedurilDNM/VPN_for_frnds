@@ -98,33 +98,13 @@ fun HomeScreen(
     }
     var menu by rememberSaveable { mutableStateOf(false) }
     var askLogout by rememberSaveable { mutableStateOf(false) }
-    val tiltState = remember { Tilt() }
-    val tilt = rememberTiltValue(tiltState, active = state != Machine.On)
-
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state) { while (state == Machine.On) { now = System.currentTimeMillis(); delay(1000) } }
     val since = (status as? VpnStatus.Connected)?.since ?: now
     val elapsed = (now - since).coerceAtLeast(0)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Room).tiltInput(tiltState)) {
-        val floorY = maxHeight * 0.80f
-        val dim by animateFloatAsState(if (state == Machine.Dead || state == Machine.Closed) 0.35f else 1f, tween(600), label = "dim")
-        Room(tilt, floorY, dim)
-
-        val scale = kotlin.math.min((floorY - 120.dp) / CAB_H.dp, maxWidth * 0.80f / CAB_W.dp).coerceIn(0.55f, 1.6f)
-        Box(
-            Modifier.align(Alignment.TopCenter).offset(y = floorY - (CAB_H - 14).dp * scale).size(CAB_W.dp * scale, CAB_H.dp * scale)
-                .drawBehind { cabinetShadows(tilt) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Cabinet(state, tilt, (elapsed / 60000).toInt(), onTap = onToggle, onOff = onToggle,
-                modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
-        }
-        // свет из окна поверх сцены
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.linearGradient(listOf(Color(0x40FFF1D0), Color(0x18FFF1D0), Color.Transparent), Offset.Zero, Offset(size.width * .7f, size.height * .45f)), alpha = dim)
-            drawCircle(Brush.radialGradient(listOf(Color(0x45FFF3D8), Color.Transparent), Offset(size.width * .1f, 0f), size.width * .8f), size.width * .8f, Offset(size.width * .1f, 0f), alpha = dim)
-        }
+    Box(Modifier.fillMaxSize().background(Palette.Room)) {
+        CabinetScene(state, (elapsed / 60000).toInt(), onTap = onToggle, onOff = onToggle)
 
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 18.dp, vertical = 14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -154,50 +134,6 @@ fun HomeScreen(
             ClosedPlate(revoked, profile, onRelogin = onLogout, onRefresh = onRefresh)
         }
     }
-}
-
-/** Стена, пол, плакат на стене; [dim] — свет тускнеет, когда шкаф «умер» или доступ закрыт. */
-@Composable
-private fun Room(tilt: Offset, floorY: androidx.compose.ui.unit.Dp, dim: Float) {
-    Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = -tilt.x * 4.dp.toPx(); translationY = -tilt.y * 3.dp.toPx(); scaleX = 1.06f; scaleY = 1.06f }) {
-        texture(Tex.wall)
-        drawRect(Color.Black, alpha = (1 - dim) * 0.5f)
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // плакат на стене (тот же, что на входе)
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = 84.dp).graphicsLayer {
-            translationX = -tilt.x * 7.dp.toPx(); translationY = -tilt.y * 5.dp.toPx(); rotationZ = 3f; alpha = 0.92f * (0.6f + 0.4f * dim)
-        }.size(150.dp, 200.dp)) {
-            Canvas(Modifier.fillMaxSize()) { posterRays(Offset(size.width * .63f, size.height * .37f), size.width * 2f); posterSun(Offset(size.width * .63f, size.height * .37f), size.width * .23f)
-                rotateBand(size.height * .72f, size.width * .2f) }
-            Label("СВЯЗЬ —", size = 13.sp, modifier = Modifier.offset(8.dp, 12.dp))
-        }
-        Canvas(Modifier.fillMaxSize()) {
-            val y = floorY.toPx()
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF3A332C), Color(0xFF1D1915)), y, size.height), Offset(0f, y), Size(size.width, size.height - y))
-            drawRect(Color(0xFF5A5248), Offset(0f, y), Size(size.width, 3.dp.toPx()))
-            drawRect(Color.Black, Offset(0f, y), Size(size.width, size.height - y), alpha = (1 - dim) * 0.4f)
-        }
-    }
-}
-
-/** Тень шкафа на стену (свет слева сверху → тень вправо-назад) и на пол. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.cabinetShadows(tilt: Offset) {
-    val w = size.width; val h = size.height
-    val dx = w * 0.32f + tilt.x * 6.dp.toPx()
-    for (i in 0..3) {
-        val g = i * 5.dp.toPx()
-        val p = Path().apply {
-            moveTo(w * .1f + dx * .2f - g, h * .96f)
-            lineTo(w * .1f + dx - g, h * .28f)
-            quadraticBezierTo(w * .5f + dx, h * .02f - g, w * .9f + dx + g, h * .28f)
-            lineTo(w * .9f + dx * .2f + g, h * .96f)
-            close()
-        }
-        drawPath(p, Color.Black.copy(alpha = 0.16f))
-    }
-    drawOval(Brush.radialGradient(listOf(Color(0xCC000000), Color.Transparent), Offset(w / 2, h * .98f), w * .55f),
-        Offset(w * .02f, h * .93f), Size(w * .96f, h * .1f))
 }
 
 /** Лучи плаката из точки [c]. */

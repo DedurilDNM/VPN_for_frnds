@@ -37,6 +37,7 @@ class ScreensRenderTest {
 
     @Test
     fun allStatesRender() {
+        com.voozduh.vpn.ui.Cab.sync = true
         shot("login") { LoginScreen("https://vpn.example", {}, false, null, { _, _ -> }) }
         shot("login-denied") { LoginScreen("https://vpn.example", {}, false, "Неверный логин или пароль", { _, _ -> }) }
         shot("login-limit") {
