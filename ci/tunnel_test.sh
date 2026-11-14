@@ -3,7 +3,7 @@
 # UDP проходит. client(10.0.1.2) -> msk(10.0.1.1 | 10.0.2.1) ==UDP WireGuard==> riga(10.0.2.2), сервисы Риги на :9443 и :47443.
 # Требует root и модуль wireguard. Проверяет: через мост и туннель доходят 9443 и 47443, Рига видит адрес моста в туннеле.
 set -euo pipefail
-cleanup() { for n in client msk riga; do ip netns del $n 2>/dev/null || true; done; kill $(jobs -p) 2>/dev/null || true; rm -rf /tmp/wg-msk /tmp/wg-riga; }
+cleanup() { for n in client msk riga; do ip netns del $n 2>/dev/null || true; done; kill $(jobs -p) 2>/dev/null || true; rm -rf /tmp/wg-msk /tmp/wg-riga /tmp/awg-msk /tmp/awg-riga; }
 trap cleanup EXIT
 cleanup
 command -v wg >/dev/null || apt-get install -y -qq wireguard-tools
@@ -30,13 +30,19 @@ table inet block {
 N
 
 # ключи и конфиги через tunnel.sh (APPLY=0 — без systemd), интерфейсы поднимаем вручную
-for side in msk riga; do CONF_DIR=/tmp/wg-$side APPLY=0 bash "$HERE/../relay/tunnel.sh" key >/dev/null; done
+for side in msk riga; do KIND=wg CONF_DIR=/tmp/wg-$side APPLY=0 bash "$HERE/../relay/tunnel.sh" key >/dev/null; done
 MSK_PUB=$(wg pubkey < /tmp/wg-msk/wg0.key); RIGA_PUB=$(wg pubkey < /tmp/wg-riga/wg0.key)
-CONF_DIR=/tmp/wg-riga APPLY=0 bash "$HERE/../relay/tunnel.sh" riga "$MSK_PUB"
-CONF_DIR=/tmp/wg-msk APPLY=0 bash "$HERE/../relay/tunnel.sh" msk "$RIGA_PUB" 10.0.2.2
-grep -q "Endpoint = 10.0.2.2:51820" /tmp/wg-msk/wg0.conf
+KIND=wg CONF_DIR=/tmp/wg-riga APPLY=0 bash "$HERE/../relay/tunnel.sh" riga "$MSK_PUB"
+KIND=wg CONF_DIR=/tmp/wg-msk APPLY=0 bash "$HERE/../relay/tunnel.sh" msk "$RIGA_PUB" 10.0.2.2
+grep -q "Endpoint = 10.0.2.2:51821" /tmp/wg-msk/wg0.conf
+# AmneziaWG-конфиг: маскировка на месте и одинаковая на обеих сторонах
+for side in msk riga; do mkdir -p /tmp/awg-$side; cp /tmp/wg-$side/wg0.key /tmp/awg-$side/awg0.key; done
+KIND=awg CONF_DIR=/tmp/awg-riga APPLY=0 bash "$HERE/../relay/tunnel.sh" riga "$MSK_PUB" >/dev/null
+KIND=awg CONF_DIR=/tmp/awg-msk APPLY=0 bash "$HERE/../relay/tunnel.sh" msk "$RIGA_PUB" 10.0.2.2 >/dev/null
+[ "$(grep -E '^(S1|S2|H[1-4]) =' /tmp/awg-msk/awg0.conf)" = "$(grep -E '^(S1|S2|H[1-4]) =' /tmp/awg-riga/awg0.conf)" ]
+grep -q '^H4 = ' /tmp/awg-msk/awg0.conf
 [ "$(stat -c %a /tmp/wg-msk/wg0.conf)" = 600 ]
-! CONF_DIR=/tmp/wg-msk APPLY=0 bash "$HERE/../relay/tunnel.sh" msk "bad-key" 10.0.2.2 >/dev/null 2>&1
+! KIND=wg CONF_DIR=/tmp/wg-msk APPLY=0 bash "$HERE/../relay/tunnel.sh" msk "bad-key" 10.0.2.2 >/dev/null 2>&1
 for side in msk riga; do
   addr=$(awk -F' = ' '/^Address/{print $2}' /tmp/wg-$side/wg0.conf)
   ip -n $side link add wg0 type wireguard
