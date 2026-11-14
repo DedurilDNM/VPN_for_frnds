@@ -29,6 +29,10 @@ jobs:
         run: |
           sudo bash ci/relay_test.sh
           sudo PORTS="80 9443 47443" bash ci/relay_test.sh
+      - name: Tunnel Moscow-Riga over UDP when direct TCP is blocked (relay/tunnel.sh)
+        run: |
+          sudo apt-get install -y -qq wireguard-tools
+          sudo bash ci/tunnel_test.sh
       - name: Per-connection rate limit on the relay (relay/rate.sh)
         run: sudo bash ci/rate_test.sh
       - name: Caddyfile valid with and without relay IP
