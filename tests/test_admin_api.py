@@ -99,3 +99,14 @@ def test_admin_api_trusted_toggle(client, app):
     r = client.post(f"/api/admin/users/{uid}/trusted", headers=h).json()
     assert r["user"]["trusted"] is True
     assert client.post(f"/api/admin/users/{uid}/trusted", headers=h).json()["user"]["trusted"] is False
+
+
+def test_admin_token_renew(client, settings):
+    _, h = admin_login(client)
+    r = client.post("/api/admin/renew", headers=h)
+    assert r.status_code == 200
+    fresh = {"authorization": f"Bearer {r.json()['admin_token']}"}
+    assert client.get("/api/admin/users", headers=fresh).status_code == 200
+    assert client.post("/api/admin/renew", headers={"authorization": "Bearer junk"}).status_code == 401
+    settings.admin_password = "new-admin-pass-999"  # сменили пароль — продлить нельзя
+    assert client.post("/api/admin/renew", headers=fresh).status_code == 401

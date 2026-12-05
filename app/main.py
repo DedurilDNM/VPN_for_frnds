@@ -531,6 +531,12 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:
         return {"users": [user_json(u, t) for u in db.list()], "xray": runner.running(),
                 "traffic": {"month": t["sum_month"], "total": t["sum_total"]}}
 
+    @app.post("/api/admin/renew")
+    def api_admin_renew(request: Request):
+        # приложение продлевает права админа при каждом открытии — 30 дней считаются от последнего запуска
+        require_admin_api(request)
+        return {"admin_token": admin_signer.dumps({"fp": admin_fingerprint()})}
+
     @app.post("/api/admin/users")
     def api_admin_create(request: Request, body: UserIn):
         require_admin_api(request)

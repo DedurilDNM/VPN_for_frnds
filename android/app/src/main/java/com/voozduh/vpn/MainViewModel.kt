@@ -109,11 +109,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 store.profile = p
                 profile = p
                 checkUpdate()
+                renewAdmin()
             } catch (e: ApiException) {
                 if (e.code == 401 && store.token == token) {
                     XrayVpnService.stop(getApplication())
                     revoked = e.message // табличка «ДОСТУП ЗАКРЫТ» → «Войти заново»
                 }
+            }
+        }
+    }
+
+    /** Продлить права админа: иначе через 30 дней без входа раздел «Пользователи» молча пропадал. */
+    private fun renewAdmin() {
+        val t = store.adminToken ?: return
+        viewModelScope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) { PanelApi(store.server).adminRenew(t) }
+                if (store.adminToken == t) store.adminToken = fresh
+            } catch (e: ApiException) {
+                if (e.code == 401 && store.adminToken == t) { // пароль админа сменили — права пропали, VPN остаётся
+                    store.adminToken = null
+                    isAdmin = false
+                    adminOpen = false
+                }
+            } catch (_: Exception) {
             }
         }
     }

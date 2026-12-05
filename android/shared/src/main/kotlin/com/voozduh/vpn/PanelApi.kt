@@ -108,6 +108,10 @@ class PanelApi(baseUrl: String, private val timeoutMs: Int = 15_000) {
             }
         }
 
+    /** Новый токен админа (срок заново 30 дней); 401 — пароль админа сменили, прав больше нет. */
+    fun adminRenew(adminToken: String): String =
+        request("POST", "/api/admin/renew", "{}", adminToken).let { o -> parse { o.getString("admin_token") } }
+
     fun adminUsers(adminToken: String): List<AdminUser> = adminOverview(adminToken).users
 
     fun adminCreate(adminToken: String, username: String, password: String, days: Int?, note: String): AdminResult {

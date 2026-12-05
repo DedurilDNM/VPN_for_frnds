@@ -93,11 +93,30 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 store.profile = p
                 profile = p
                 checkUpdate()
+                renewAdmin()
             } catch (e: ApiException) {
                 if (e.code == 401 && store.token == token) {
                     disconnect()
                     revoked = e.message
                 }
+            }
+        }
+    }
+
+    /** Продлить права админа: иначе через 30 дней без входа раздел «Пользователи» молча пропадал. */
+    private fun renewAdmin() {
+        val t = store.adminToken ?: return
+        scope.launch {
+            try {
+                val fresh = withContext(Dispatchers.IO) { PanelApi(store.server).adminRenew(t) }
+                if (store.adminToken == t) store.adminToken = fresh
+            } catch (e: ApiException) {
+                if (e.code == 401 && store.adminToken == t) { // пароль админа сменили — права пропали, VPN остаётся
+                    store.adminToken = null
+                    isAdmin = false
+                    adminOpen = false
+                }
+            } catch (_: Exception) {
             }
         }
     }
