@@ -68,6 +68,14 @@ class DesktopTest {
         assertTrue(out, p.waitFor() == 0)
         assertTrue(File(File(exe).parentFile, "wintun.dll").exists())
     }
+
+    /** CI на Windows: скрипты PowerShell режима «Весь трафик» доходят до PowerShell целыми и находят выход в интернет. */
+    @Test
+    fun winTunFindsUplink() {
+        assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+        val up = WinTun.uplink()
+        assertTrue(up.toString(), up.alias.isNotBlank() && up.index > 0 && up.gateway.isNotBlank())
+    }
 }
 
 class SecurityTest {
