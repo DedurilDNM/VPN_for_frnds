@@ -76,6 +76,9 @@ fun HomeScreen(
     onToggle: () -> Unit,
     onLogout: () -> Unit,
     onAdmin: (() -> Unit)? = null,
+    /** Только Windows: режим «Весь трафик» (TUN). null — строки в меню нет. */
+    fullTunnel: Boolean? = null,
+    onFullTunnel: (() -> Unit)? = null,
     update: AppVersion? = null,
     updateProgress: Float? = null,
     updateError: String? = null,
@@ -126,7 +129,7 @@ fun HomeScreen(
 
         Toast(updateNote, onNoteShown)
         Tray(menu, onClose = { menu = false }, profile = profile, version = version, update = update, onUpdate = { menu = false; onUpdate() },
-            onCheckUpdate = onCheckUpdate, onAdmin = onAdmin?.let { a -> { menu = false; a() } }, onLogout = { menu = false; askLogout = true })
+            onCheckUpdate = onCheckUpdate, onAdmin = onAdmin?.let { a -> { menu = false; a() } }, fullTunnel = fullTunnel, onFullTunnel = onFullTunnel, onLogout = { menu = false; askLogout = true })
         DropPlate(askLogout, onDismiss = { askLogout = false }) {
             ConfirmLogout(onStay = { askLogout = false }, onLeave = { askLogout = false; onLogout() })
         }
@@ -234,6 +237,7 @@ private fun Toast(text: String?, onShown: () -> Unit) {
 private fun Tray(
     open: Boolean, onClose: () -> Unit, profile: Profile, version: String, update: AppVersion?,
     onUpdate: () -> Unit, onCheckUpdate: () -> Unit, onAdmin: (() -> Unit)?, onLogout: () -> Unit,
+    fullTunnel: Boolean? = null, onFullTunnel: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
         Box(Modifier.fillMaxSize().background(Color(0x66000000))
@@ -258,6 +262,8 @@ private fun Tray(
                         Modifier.padding(start = 8.dp), height = 28.dp, size = 11.sp, shadow = Palette.Dark)
                 }
                 TrayRow("Поддержка", "@$SUPPORT_TELEGRAM", Modifier.clickable { runCatching { uri.openUri("https://t.me/$SUPPORT_TELEGRAM") } })
+                if (fullTunnel != null && onFullTunnel != null)
+                    TrayRow("Весь трафик", if (fullTunnel) "вкл · Discord, игры" else "выкл", Modifier.clickable(onClick = onFullTunnel))
                 if (onAdmin != null) TrayRow("Пользователи", "открыть →", Modifier.clickable(onClick = onAdmin))
                 BlockButton("ВЫЙТИ ИЗ АККАУНТА →", onLogout, Modifier.padding(top = 10.dp), bg = Palette.Dark, shadow = Palette.Red, height = 42.dp,
                     size = 13.sp, fill = true)

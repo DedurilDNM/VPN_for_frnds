@@ -43,6 +43,16 @@ class Store(val dir: File = defaultDir()) {
         get() = getSecret("admin_token")
         set(v) = setSecret("admin_token", v)
 
+    /** Режим «Весь трафик» (TUN): через VPN идёт и UDP — голос Discord, игры. Нужны права администратора. */
+    var fullTunnel: Boolean
+        get() = get("full_tunnel") == "1"
+        set(v) = set("full_tunnel", if (v) "1" else null)
+
+    /** Подключиться сразу после перезапуска с правами администратора. */
+    var connectAfterRelaunch: Boolean
+        get() = get("connect_after_relaunch") == "1"
+        set(v) = set("connect_after_relaunch", if (v) "1" else null)
+
     /** Случайный id этой установки — сервер считает по нему устройства. */
     val deviceId: String
         get() = get("device_id") ?: UUID.randomUUID().toString().also { set("device_id", it) }

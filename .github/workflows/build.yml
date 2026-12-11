@@ -283,6 +283,12 @@ jobs:
           go get -tool golang.org/x/mobile/cmd/gobind@$X_MOBILE_VERSION
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../desktop/resources/windows/xray.exe github.com/xtls/xray-core/main
           ../../desktop/resources/windows/xray.exe version | head -1
+      - name: wintun.dll for the "all traffic" (TUN) mode
+        shell: bash
+        run: |
+          curl -fsSL -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  wintun.zip" | sha256sum -c -
+          unzip -q -j wintun.zip wintun/bin/amd64/wintun.dll -d desktop/resources/windows
       - name: Tests (store, ports, real xray.exe with the app config)
         working-directory: desktop
         env:

@@ -26,6 +26,7 @@ fun main() = application {
         state.shutdown() // вернуть системный прокси и остановить ядро
         exitApplication()
     }
+    state.exitApp = quit
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { state.shutdown() } })
     Window(
         onCloseRequest = quit,
@@ -71,6 +72,7 @@ fun main() = application {
                         onUpdate = { state.startUpdate(quit) }, version = BuildInfo.versionName,
                         onCheckUpdate = state::checkUpdateManual, updateNote = state.updateNote, onNoteShown = { state.updateNote = null },
                         revoked = state.revoked, onRefresh = state::refresh,
+                        fullTunnel = state.fullTunnel, onFullTunnel = state::toggleFullTunnel,
                     )
                 },
             )

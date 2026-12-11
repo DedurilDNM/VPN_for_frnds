@@ -61,6 +61,12 @@ class DesktopTest {
         assertTrue(core.running && XrayCore.portOpen(http))
         core.stop()
         assertFalse(core.running)
+        // режим «Весь трафик»: xray.exe принимает конфиг с TUN и привязкой к адаптеру, wintun.dll лежит рядом
+        val cfg = File(tmp(), "tun.json").apply { writeText(ConfigBuilder.buildDesktopTun(srv, XrayCore.freePort(), XrayCore.freePort(), "Ethernet")) }
+        val p = ProcessBuilder(exe, "run", "-test", "-c", cfg.absolutePath).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        assertTrue(out, p.waitFor() == 0)
+        assertTrue(File(File(exe).parentFile, "wintun.dll").exists())
     }
 }
 

@@ -34,6 +34,13 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     private var httpPort = 0
     private var socksPort = 0
     private var watchdog: Job? = null
+    /** Закрыть приложение (задаёт окно): нужно, чтобы перезапуститься с правами администратора. */
+    var exitApp: () -> Unit = {}
+    /** Хост сервера, к которому сейчас проложен маршрут мимо TUN. */
+    private var tunServer: String? = null
+
+    var fullTunnel by mutableStateOf(store.fullTunnel)
+        private set
 
     var profile by mutableStateOf(store.profile.takeIf { store.token != null })
         private set
@@ -54,6 +61,10 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
     init {
         runCatching { proxy.recoverAfterCrash() }
         refresh()
+        if (store.connectAfterRelaunch) {
+            store.connectAfterRelaunch = false
+            if (profile != null) connect()
+        }
     }
 
     // ---------- вход ----------
@@ -144,11 +155,17 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
         status = VpnStatus.Connecting
         scope.launch {
             try {
+                if (fullTunnel && !WinTun.isAdmin()) {
+                    // TUN-адаптер и маршруты требуют прав администратора — перезапуск через окно UAC
+                    store.connectAfterRelaunch = true
+                    if (withContext(Dispatchers.IO) { WinTun.relaunchAsAdmin() }) { exitApp(); return@launch }
+                    store.connectAfterRelaunch = false
+                    throw IllegalStateException("Для режима «Весь трафик» разреши запуск от администратора или выключи его в меню")
+                }
                 withContext(Dispatchers.IO) {
                     socksPort = XrayCore.freePort()
                     httpPort = XrayCore.freePort()
-                    core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort)
-                    proxy.enable(httpPort)
+                    startCore(srv)
                 }
                 status = VpnStatus.Connected(System.currentTimeMillis())
                 startWatchdog()
@@ -173,9 +190,35 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
         shutdownCore()
     }
 
+    /** Ядро + способ подключения: системный прокси или TUN со своими маршрутами. */
+    private fun startCore(srv: com.voozduh.vpn.Server) {
+        if (fullTunnel) {
+            if (!WinTun.wintunPresent()) throw IllegalStateException("Нет wintun.dll — переустанови приложение")
+            val up = WinTun.uplink()
+            core.start(ConfigBuilder.buildDesktopTun(srv, socksPort, httpPort, up.alias, LOG_LEVEL), httpPort)
+            WinTun.up(srv.host, up)
+            tunServer = srv.host
+        } else {
+            core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort)
+            proxy.enable(httpPort)
+        }
+    }
+
+    /** Переключатель «Весь трафик» в меню. Если VPN включён — переподключение в новом режиме. */
+    fun toggleFullTunnel() {
+        fullTunnel = !fullTunnel
+        store.fullTunnel = fullTunnel
+        if (status is VpnStatus.Connected || status is VpnStatus.Connecting) {
+            disconnect()
+            connect()
+        }
+    }
+
     private fun shutdownCore() {
         runCatching { proxy.disable() }
         core.stop()
+        tunServer?.let { WinTun.down(it) }
+        tunServer = null
     }
 
     /** Раз в 40 с проба через локальный прокси; две неудачи — проверить доступ, иначе перезапустить ядро. */
@@ -202,7 +245,10 @@ class AppState(private val scope: CoroutineScope, val store: Store = Store()) {
                 if (fails < 2) continue
                 fails = 0
                 val srv = profile?.server ?: continue
-                if (probeWorks || !core.running) runCatching { core.start(ConfigBuilder.buildProxy(srv, socksPort, httpPort, LOG_LEVEL), httpPort) }
+                if (probeWorks || !core.running) runCatching {
+                    shutdownCore()
+                    startCore(srv)
+                }
             }
         }
     }

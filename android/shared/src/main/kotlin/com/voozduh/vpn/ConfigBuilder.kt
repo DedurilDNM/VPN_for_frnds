@@ -58,7 +58,25 @@ object ConfigBuilder {
         return build(s, JSONArray().put(socks).put(http), logLevel)
     }
 
-    private fun build(s: Server, inbounds: JSONArray, logLevel: String = "warning"): String {
+    /**
+     * Windows, режим «Весь трафик»: к прокси добавляется TUN-адаптер (wintun) — через VPN идёт и UDP (голос Discord, игры).
+     * Свои соединения ядро привязывает к физическому адаптеру [iface], иначе они ушли бы в тот же TUN по кругу.
+     */
+    fun buildDesktopTun(s: Server, socksPort: Int, httpPort: Int, iface: String, logLevel: String = "warning"): String {
+        val socks = JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", socksPort)
+            .put("protocol", "socks").put("settings", JSONObject().put("udp", true)).put("sniffing", sniffing())
+        val http = JSONObject().put("tag", "http-in").put("listen", "127.0.0.1").put("port", httpPort)
+            .put("protocol", "http").put("sniffing", sniffing())
+        val tun = JSONObject().put("tag", "tun-in").put("port", 0).put("protocol", "tun")
+            .put("settings", JSONObject().put("name", WIN_TUN_NAME).put("MTU", MTU))
+            .put("sniffing", sniffing())
+        return build(s, JSONArray().put(socks).put(http).put(tun), logLevel, iface)
+    }
+
+    const val WIN_TUN_NAME = "VOOZDUH"
+
+    private fun build(s: Server, inbounds: JSONArray, logLevel: String = "warning", bindInterface: String? = null): String {
+        val bound = bindInterface?.let { JSONObject().put("sockopt", JSONObject().put("interface", it)) }
 
         val reality = JSONObject()
             .put("serverName", s.sni)
@@ -106,8 +124,10 @@ object ConfigBuilder {
                 .put(proxy)
                 .put(JSONObject().put("tag", FRAGMENT_TAG).put("protocol", "freedom")
                     .put("settings", JSONObject().put("fragment", JSONObject()
-                        .put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
-                .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+                        .put("packets", "tlshello").put("length", "100-200").put("interval", "10-20")))
+                    .apply { bound?.let { put("streamSettings", JSONObject(it.toString())) } })
+                .put(JSONObject().put("tag", "direct").put("protocol", "freedom")
+                    .apply { bound?.let { put("streamSettings", JSONObject(it.toString())) } })
                 .put(JSONObject().put("tag", "block").put("protocol", "blackhole")))
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .toString()
