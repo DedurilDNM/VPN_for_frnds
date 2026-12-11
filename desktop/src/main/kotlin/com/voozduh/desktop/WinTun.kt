@@ -33,10 +33,13 @@ object WinTun {
         val out = ps(
             "\$r = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix 0.0.0.0/0 | Where-Object { \$_.InterfaceAlias -ne '${ConfigBuilder.WIN_TUN_NAME}' } |" +
                 " Sort-Object { \$_.RouteMetric + (Get-NetIPInterface -InterfaceIndex \$_.ifIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1;" +
-                " \"\$(\$r.InterfaceAlias)|\$(\$r.ifIndex)|\$(\$r.NextHop)\"",
-        ).trim().lines().last()
-        val (alias, idx, gw) = out.split("|").also { require(it.size == 3 && it[0].isNotBlank()) { "Нет подключения к интернету" } }
-        return Uplink(alias, idx.toInt(), gw)
+                " 'UPLINK|' + \$r.InterfaceAlias + '|' + \$r.ifIndex + '|' + \$r.NextHop",
+        )
+        val line = out.lines().map { it.trim() }.lastOrNull { it.startsWith("UPLINK|") }
+        val parts = line?.split("|").orEmpty()
+        val idx = parts.getOrNull(2)?.toIntOrNull()
+        if (parts.size != 4 || parts[1].isBlank() || idx == null) throw IllegalStateException("Нет подключения к интернету: ${out.takeLast(300)}")
+        return Uplink(parts[1], idx, parts[3])
     }
 
     /** После запуска xray: адрес адаптеру, весь трафик (IPv4 и IPv6) — в него, кроме самого сервера. */
@@ -76,8 +79,10 @@ object WinTun {
 
     private fun ps(script: String): String {
         // -EncodedCommand (UTF-16LE в base64): Java на Windows портит кавычки внутри аргументов командной строки
-        val encoded = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-        val p = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded)
+        // без полосок прогресса: иначе PowerShell пишет их в вывод как CLIXML
+        val full = "\$ProgressPreference='SilentlyContinue'; " + script
+        val encoded = java.util.Base64.getEncoder().encodeToString(full.toByteArray(Charsets.UTF_16LE))
+        val p = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", encoded)
             .redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         if (!p.waitFor(30, TimeUnit.SECONDS)) { p.destroyForcibly(); throw IllegalStateException("PowerShell не ответил") }
