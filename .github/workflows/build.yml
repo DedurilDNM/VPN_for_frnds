@@ -288,7 +288,7 @@ jobs:
         run: |
           curl -fsSL -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
           echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  wintun.zip" | sha256sum -c -
-          mkdir -p wt && tar -xf wintun.zip -C wt && cp wt/wintun/bin/amd64/wintun.dll desktop/resources/windows/
+          pwsh -NoProfile -Command "Expand-Archive -Path wintun.zip -DestinationPath wt" && cp wt/wintun/bin/amd64/wintun.dll desktop/resources/windows/
       - name: Tests (store, ports, real xray.exe with the app config)
         working-directory: desktop
         env:
