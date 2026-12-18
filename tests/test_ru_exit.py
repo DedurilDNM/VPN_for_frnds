@@ -27,7 +27,8 @@ def test_ru_exit_routes_only_game_domains(settings):
                                                         "publicKey": "Nk5ubHZ5i-mje3_cEzTwGPi08tDgfoH36PeVUZRcFVg", "shortId": "abcd1234"}
     rule = cfg["routing"]["rules"][-1]
     assert rule["outboundTag"] == "ru-exit"
-    for d in ("domain:mobilelegends.com", "domain:moonton.com", "domain:faceit.com", "domain:example-game.ru"):
+    for d in ("domain:mobilelegends.com", "domain:moonton.com", "domain:faceit.com", "domain:example-game.ru",
+              "domain:sberbank.ru", "domain:tbank.ru", "domain:vtb.ru", "domain:nspk.ru", "domain:gosuslugi.ru"):
         assert d in rule["domain"]
     # блокировки локальных адресов и торрентов остаются первыми; по умолчанию — прямой выход из Риги
     assert cfg["routing"]["rules"][0]["outboundTag"] == "block" and cfg["outbounds"][0]["tag"] == "direct"

@@ -57,13 +57,24 @@ def client_flow(s: Settings) -> str:
     return FLOW if s.transport == "tcp" else ""
 
 
-# Сервисы, которым нужен российский IP (Крым они блокируют, а с рижским IP — не тот регион).
+# Сервисы, которым нужен российский IP (Крым они блокируют, а с рижским IP — не тот регион; банки — подозрительный вход).
 # Идут через российский выход (RU_EXIT), если он настроен. Домены с поддоменами.
 RU_EXIT_DOMAINS = [
     # Mobile Legends: Bang Bang (Moonton)
     "domain:mobilelegends.com", "domain:moonton.com", "domain:youngjoygame.com", "domain:mlbb.com",
     # FACEIT (сайт, клиент, античит)
     "domain:faceit.com", "domain:faceit-cdn.net", "domain:faceit.cloud", "domain:faceitusercontent.com",
+    # Банки: с зарубежного IP приложения банков просят подтверждение, режут вход или переводы
+    "domain:sberbank.ru", "domain:sberbank.com", "domain:sber.ru", "domain:sbrf.ru",
+    "domain:tbank.ru", "domain:tinkoff.ru", "domain:tbank-online.com", "domain:tcsbank.ru",
+    "domain:vtb.ru", "domain:vtb.com", "domain:vtb24.ru", "domain:open.ru",
+    "domain:alfabank.ru", "domain:alfabank.com", "domain:alfadirect.ru",
+    "domain:gazprombank.ru", "domain:gpb.ru", "domain:raiffeisen.ru", "domain:pochtabank.ru",
+    "domain:sovcombank.ru", "domain:halvacard.ru", "domain:rshb.ru", "domain:mkb.ru",
+    "domain:psbank.ru", "domain:rosbank.ru", "domain:uralsib.ru", "domain:mtsbank.ru",
+    # Платежи: СБП и «Мир», ЮMoney/ЮKassa, CloudPayments, Госуслуги
+    "domain:nspk.ru", "domain:mironline.ru", "domain:privetmir.ru",
+    "domain:yoomoney.ru", "domain:yookassa.ru", "domain:cloudpayments.ru", "domain:gosuslugi.ru",
 ]
 
 
