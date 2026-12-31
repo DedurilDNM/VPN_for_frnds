@@ -46,6 +46,8 @@ jobs:
         run: |
           cp .env.example .env && docker compose config | grep -q "PANEL_SNI: localhost"
           echo "PANEL_IP=203.0.113.7" >> .env && docker compose config | grep -q "PANEL_SNI: 203.0.113.7"
+      - name: Masked second inbound on a live server (mask.sh) — check, on, rollback, off
+        run: sudo bash ci/mask_test.sh
 
   android:
     runs-on: ubuntu-24.04
