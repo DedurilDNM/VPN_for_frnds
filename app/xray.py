@@ -132,6 +132,17 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dic
     }
     if s.transport == "xhttp":
         stream["xhttpSettings"] = {"path": xhttp_path(keys), "mode": "auto"}
+
+    def inbound(tag: str, port: int, stream_settings: dict) -> dict:
+        return {"tag": tag, "listen": "0.0.0.0", "port": port, "protocol": "vless",
+                "settings": {"clients": clients, "decryption": "none"},
+                "streamSettings": stream_settings,
+                "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"]}}
+
+    inbounds = [inbound("vless-reality", s.vless_port, stream)]
+    if s.mask_sni:  # запасной вход для «белых списков»: отличается только портом и сайтом-маской
+        inbounds.append(inbound("vless-mask", s.mask_port, {**stream, "realitySettings": {
+            **stream["realitySettings"], "dest": s.mask_dest or f"{s.mask_sni}:443", "serverNames": [s.mask_sni]}}))
     outbounds = [
         {"protocol": "freedom", "tag": "direct"},
         {"protocol": "blackhole", "tag": "block"},
@@ -152,15 +163,7 @@ def build_config(users: list[User], s: Settings, keys: RealityKeys, devices: dic
         "stats": {},
         "api": {"tag": "api", "listen": f"127.0.0.1:{s.xray_api_port}", "services": ["StatsService"]},
         "policy": {"levels": {"0": {"statsUserUplink": True, "statsUserDownlink": True}}},
-        "inbounds": [{
-            "tag": "vless-reality",
-            "listen": "0.0.0.0",
-            "port": s.vless_port,
-            "protocol": "vless",
-            "settings": {"clients": clients, "decryption": "none"},
-            "streamSettings": stream,
-            "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"]},
-        }],
+        "inbounds": inbounds,
         "outbounds": outbounds,
         # IPIfNonMatch: домен, указывающий на приватный адрес (localtest.me -> 127.0.0.1), тоже блокируется
         "routing": {"domainStrategy": "IPIfNonMatch", "rules": rules},

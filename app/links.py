@@ -7,17 +7,18 @@ from .db import User
 from .xray import RealityKeys, client_flow, xhttp_path
 
 
-def vless_link(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, name: str = "") -> str:
+def vless_link(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, name: str = "", mask: bool = False) -> str:
+    """mask — запасной вход для «белых списков» (MASK_SNI)."""
     params = {"encryption": "none"}
     if client_flow(s):
         params["flow"] = client_flow(s)
-    params.update({"security": "reality", "sni": s.reality_sni, "fp": s.fingerprint,
+    params.update({"security": "reality", "sni": s.mask_sni if mask else s.reality_sni, "fp": s.fingerprint,
                    "pbk": keys.public_key, "sid": keys.short_id, "type": s.transport})
     if s.transport == "xhttp":
         params.update({"path": xhttp_path(keys), "mode": "auto"})
     q = urlencode(params)
-    title = f"{s.title} · {name}" if name else s.title
-    return f"vless://{uuid or u.uuid}@{s.server_addr}:{s.vless_port}?{q}#{quote(title)}"
+    title = " · ".join(x for x in (s.title, name, "белые списки" if mask else "") if x)
+    return f"vless://{uuid or u.uuid}@{s.server_addr}:{s.mask_port if mask else s.vless_port}?{q}#{quote(title)}"
 
 
 def sub_url(u: User, s: Settings) -> str:
@@ -25,7 +26,10 @@ def sub_url(u: User, s: Settings) -> str:
 
 
 def sub_body(u: User, s: Settings, keys: RealityKeys, uuid: str | None = None, name: str = "") -> str:
-    return base64.b64encode(vless_link(u, s, keys, uuid, name).encode()).decode()
+    urls = [vless_link(u, s, keys, uuid, name)]
+    if s.mask_sni:
+        urls.append(vless_link(u, s, keys, uuid, name, mask=True))
+    return base64.b64encode("\n".join(urls).encode()).decode()
 
 
 def link_url(token: str, s: Settings) -> str:

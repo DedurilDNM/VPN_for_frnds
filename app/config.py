@@ -33,6 +33,11 @@ class Settings:
     cookie_secure: bool = True
     sync_interval: int = 60
     title: str = "VOOZDUH VPN"
+    # запасной вход для «белых списков» мобильных операторов: те же ключи, но другой порт и маскировка под
+    # разрешённый российский сайт. Пусто — выключен. Помогает, только если оператор пропускает сам IP моста.
+    mask_sni: str = ""
+    mask_port: int = 443
+    mask_dest: str = ""   # откуда брать настоящий TLS-ответ сайта; пусто — <MASK_SNI>:443
     # российский выход (relay/exit.sh на мосту): vless://... — через него идут RU_EXIT_DOMAINS; пусто — выключено
     ru_exit: str = ""
     ru_exit_domains: str = ""   # доп. домены через запятую (к встроенному списку игр)
@@ -62,11 +67,16 @@ class Settings:
             cookie_secure=_bool(e("COOKIE_SECURE"), True),
             sync_interval=int(e("SYNC_INTERVAL", "60")),
             title=e("TITLE", cls.title),
+            mask_sni=e("MASK_SNI", "").strip().lower(),
+            mask_port=int(e("MASK_PORT") or "443"),
+            mask_dest=e("MASK_DEST", "").strip(),
             ru_exit=e("RU_EXIT", "").strip(),
             ru_exit_domains=e("RU_EXIT_DOMAINS", ""),
         )
         if s.transport not in ("xhttp", "tcp"):
             raise RuntimeError("TRANSPORT must be xhttp or tcp")
+        if s.mask_sni and s.mask_port == s.vless_port:
+            raise RuntimeError("MASK_PORT must differ from VLESS_PORT")
         if len(s.admin_password) < 8:
             raise RuntimeError("ADMIN_PASSWORD must be set (min 8 chars)")
         return s
